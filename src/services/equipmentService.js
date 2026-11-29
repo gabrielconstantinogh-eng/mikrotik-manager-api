@@ -15,34 +15,63 @@ const ALLOWED_FIELDS = new Set([
     'password'
 ]);
 
+const MAX_BIGINT = 9223372036854775807n;
+const MAX_DESCRIPTION_LENGTH = 2000;
+
+class ValidationError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = 'ValidationError';
+        this.statusCode = 400;
+    }
+}
+
 function validateId(id) {
-    if (
-        typeof id !== 'string' &&
-        typeof id !== 'number' &&
-        typeof id !== 'bigint'
-    ) {
-        throw new Error('ID do equipamento inválido.');
+    let normalized;
+
+    if (typeof id === 'string') {
+        if (!/^[1-9]\d*$/.test(id)) {
+            throw new ValidationError('ID do equipamento inválido.');
+        }
+
+        normalized = id;
+    } else if (typeof id === 'number') {
+        if (!Number.isSafeInteger(id) || id < 1) {
+            throw new ValidationError('ID do equipamento inválido.');
+        }
+
+        normalized = String(id);
+    } else if (typeof id === 'bigint') {
+        if (id < 1n) {
+            throw new ValidationError('ID do equipamento inválido.');
+        }
+
+        normalized = id.toString();
+    } else {
+        throw new ValidationError('ID do equipamento inválido.');
     }
 
-    const normalized = String(id);
-
-    if (!/^[1-9]\d*$/.test(normalized)) {
-        throw new Error('ID do equipamento inválido.');
+    if (BigInt(normalized) > MAX_BIGINT) {
+        throw new ValidationError('ID do equipamento inválido.');
     }
 
     return normalized;
 }
-
 function validateActor(actor) {
     if (!actor || typeof actor !== 'object') {
-        throw new Error('Usuário responsável pela operação não informado.');
+        throw new ValidationError(
+            'Usuário responsável pela operação não informado.'
+        );
     }
 
     if (
         typeof actor.userId !== 'string' ||
-        !/^[1-9]\d*$/.test(actor.userId)
+        !/^[1-9]\d*$/.test(actor.userId) ||
+        BigInt(actor.userId) > MAX_BIGINT
     ) {
-        throw new Error('ID do usuário responsável inválido.');
+        throw new ValidationError(
+            'ID do usuário responsável inválido.'
+        );
     }
 
     return {
@@ -57,12 +86,12 @@ function validateData(data, existing = null) {
         typeof data !== 'object' ||
         Array.isArray(data)
     ) {
-        throw new Error('Dados do equipamento inválidos.');
+        throw new ValidationError('Dados do equipamento inválidos.');
     }
 
     for (const field of Object.keys(data)) {
         if (!ALLOWED_FIELDS.has(field)) {
-            throw new Error(`Campo não permitido: ${field}`);
+            throw new ValidationError(`Campo não permitido: ${field}`);
         }
     }
 
@@ -71,34 +100,57 @@ function validateData(data, existing = null) {
             ? data[field]
             : fallback;
 
-    const name = value('name', existing?.name ?? '').trim();
-    const host = value('host', existing?.host ?? '').trim();
-    const username = value('username', existing?.username ?? '').trim();
+    const rawName = value('name', existing?.name ?? '');
+    const rawHost = value('host', existing?.host ?? '');
+    const rawUsername = value('username', existing?.username ?? '');
+
     const description = value(
         'description',
         existing?.description ?? ''
     );
 
     const port = value('port', existing?.port ?? 8291);
-    const favorite = value(
-        'favorite',
-        existing?.favorite ?? false
-    );
+    const favorite = value('favorite', existing?.favorite ?? false);
 
-    if (typeof name !== 'string' || name.length < 1 || name.length > 150) {
-        throw new Error('Nome deve ter entre 1 e 150 caracteres.');
+    // Verifica os tipos antes de chamar trim().
+    if (typeof rawName !== 'string') {
+        throw new ValidationError(
+            'Nome deve ser um texto válido.'
+        );
     }
 
-    if (typeof host !== 'string' || host.length < 1 || host.length > 255) {
-        throw new Error('Host deve ter entre 1 e 255 caracteres.');
+    if (typeof rawHost !== 'string') {
+        throw new ValidationError(
+            'Host deve ser um texto válido.'
+        );
     }
 
-    if (
-        typeof username !== 'string' ||
-        username.length < 1 ||
-        username.length > 150
-    ) {
-        throw new Error('Usuário do MikroTik inválido.');
+    if (typeof rawUsername !== 'string') {
+        throw new ValidationError(
+            'Usuário do MikroTik inválido.'
+        );
+    }
+
+    const name = rawName.trim();
+    const host = rawHost.trim();
+    const username = rawUsername.trim();
+
+    if (name.length < 1 || name.length > 150) {
+        throw new ValidationError(
+            'Nome deve ter entre 1 e 150 caracteres.'
+        );
+    }
+
+    if (host.length < 1 || host.length > 255) {
+        throw new ValidationError(
+            'Host deve ter entre 1 e 255 caracteres.'
+        );
+    }
+
+    if (username.length < 1 || username.length > 150) {
+        throw new ValidationError(
+            'Usuário do MikroTik inválido.'
+        );
     }
 
     if (
@@ -106,15 +158,24 @@ function validateData(data, existing = null) {
         port < 1 ||
         port > 65535
     ) {
-        throw new Error('Porta deve estar entre 1 e 65535.');
+        throw new ValidationError(
+            'Porta deve estar entre 1 e 65535.'
+        );
     }
 
-    if (typeof description !== 'string') {
-        throw new Error('Descrição inválida.');
+    if (
+        typeof description !== 'string' ||
+        description.length > MAX_DESCRIPTION_LENGTH
+    ) {
+        throw new ValidationError(
+            'Descrição deve ser um texto com no máximo 2000 caracteres.'
+        );
     }
 
     if (typeof favorite !== 'boolean') {
-        throw new Error('Favorito deve ser verdadeiro ou falso.');
+        throw new ValidationError(
+            'Favorito deve ser verdadeiro ou falso.'
+        );
     }
 
     let password = null;
@@ -124,10 +185,15 @@ function validateData(data, existing = null) {
             data.password !== null &&
             typeof data.password !== 'string'
         ) {
-            throw new Error('Senha do equipamento inválida.');
+            throw new ValidationError(
+                'Senha do equipamento inválida.'
+            );
         }
 
-        if (typeof data.password === 'string' && data.password.length > 0) {
+        if (
+            typeof data.password === 'string' &&
+            data.password.length > 0
+        ) {
             password = data.password;
         }
     }

@@ -13,12 +13,36 @@ const idSchema = {
 };
 
 const equipmentProperties = {
-    name: { type: 'string', minLength: 1, maxLength: 150 },
-    host: { type: 'string', minLength: 1, maxLength: 255 },
-    port: { type: 'integer', minimum: 1, maximum: 65535 },
-    username: { type: 'string', minLength: 1, maxLength: 150 },
-    description: { type: 'string' },
-    favorite: { type: 'boolean' },
+    name: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 150,
+        pattern: '\\S'
+    },
+    host: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 255,
+        pattern: '\\S'
+    },
+    port: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 65535
+    },
+    username: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 150,
+        pattern: '\\S'
+    },
+    description: {
+        type: 'string',
+        maxLength: 2000
+    },
+    favorite: {
+        type: 'boolean'
+    },
     password: {
         anyOf: [
             { type: 'string', maxLength: 256 },
