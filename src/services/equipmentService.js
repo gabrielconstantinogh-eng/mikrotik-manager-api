@@ -1,0 +1,448 @@
+
+const pool = require('../config/database');
+
+const {
+    encryptPassword
+} = require('./credentialEncryptionService');
+
+const ALLOWED_FIELDS = new Set([
+    'name',
+    'host',
+    'port',
+    'username',
+    'description',
+    'favorite',
+    'password'
+]);
+
+function validateId(id) {
+    if (
+        typeof id !== 'string' &&
+        typeof id !== 'number' &&
+        typeof id !== 'bigint'
+    ) {
+        throw new Error('ID do equipamento inválido.');
+    }
+
+    const normalized = String(id);
+
+    if (!/^[1-9]\d*$/.test(normalized)) {
+        throw new Error('ID do equipamento inválido.');
+    }
+
+    return normalized;
+}
+
+function validateActor(actor) {
+    if (!actor || typeof actor !== 'object') {
+        throw new Error('Usuário responsável pela operação não informado.');
+    }
+
+    if (
+        typeof actor.userId !== 'string' ||
+        !/^[1-9]\d*$/.test(actor.userId)
+    ) {
+        throw new Error('ID do usuário responsável inválido.');
+    }
+
+    return {
+        userId: actor.userId,
+        ipAddress: actor.ipAddress || null
+    };
+}
+
+function validateData(data, existing = null) {
+    if (
+        !data ||
+        typeof data !== 'object' ||
+        Array.isArray(data)
+    ) {
+        throw new Error('Dados do equipamento inválidos.');
+    }
+
+    for (const field of Object.keys(data)) {
+        if (!ALLOWED_FIELDS.has(field)) {
+            throw new Error(`Campo não permitido: ${field}`);
+        }
+    }
+
+    const value = (field, fallback) =>
+        Object.prototype.hasOwnProperty.call(data, field)
+            ? data[field]
+            : fallback;
+
+    const name = value('name', existing?.name ?? '').trim();
+    const host = value('host', existing?.host ?? '').trim();
+    const username = value('username', existing?.username ?? '').trim();
+    const description = value(
+        'description',
+        existing?.description ?? ''
+    );
+
+    const port = value('port', existing?.port ?? 8291);
+    const favorite = value(
+        'favorite',
+        existing?.favorite ?? false
+    );
+
+    if (typeof name !== 'string' || name.length < 1 || name.length > 150) {
+        throw new Error('Nome deve ter entre 1 e 150 caracteres.');
+    }
+
+    if (typeof host !== 'string' || host.length < 1 || host.length > 255) {
+        throw new Error('Host deve ter entre 1 e 255 caracteres.');
+    }
+
+    if (
+        typeof username !== 'string' ||
+        username.length < 1 ||
+        username.length > 150
+    ) {
+        throw new Error('Usuário do MikroTik inválido.');
+    }
+
+    if (
+        !Number.isInteger(port) ||
+        port < 1 ||
+        port > 65535
+    ) {
+        throw new Error('Porta deve estar entre 1 e 65535.');
+    }
+
+    if (typeof description !== 'string') {
+        throw new Error('Descrição inválida.');
+    }
+
+    if (typeof favorite !== 'boolean') {
+        throw new Error('Favorito deve ser verdadeiro ou falso.');
+    }
+
+    let password = null;
+
+    if (Object.prototype.hasOwnProperty.call(data, 'password')) {
+        if (
+            data.password !== null &&
+            typeof data.password !== 'string'
+        ) {
+            throw new Error('Senha do equipamento inválida.');
+        }
+
+        if (typeof data.password === 'string' && data.password.length > 0) {
+            password = data.password;
+        }
+    }
+
+    return {
+        name,
+        host,
+        port,
+        username,
+        description,
+        favorite,
+        password
+    };
+}
+
+async function registerAudit(
+    client,
+    actor,
+    action,
+    entityId,
+    details = {}
+) {
+    await client.query(
+        `INSERT INTO audit_logs
+            (actor_user_id, action, entity_type, entity_id, details, ip_address)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [
+            actor.userId,
+            action,
+            'equipment',
+            entityId,
+            JSON.stringify(details),
+            actor.ipAddress
+        ]
+    );
+}
+
+function publicEquipment(row) {
+    if (!row) return null;
+
+    return {
+        id: row.id,
+        name: row.name,
+        host: row.host,
+        port: row.port,
+        username: row.username,
+        description: row.description,
+        favorite: row.favorite,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at
+    };
+}
+
+async function listEquipments() {
+    const result = await pool.query(
+        `SELECT
+            id,
+            name,
+            host,
+            port,
+            username,
+            description,
+            favorite,
+            created_at,
+            updated_at
+         FROM equipments
+         ORDER BY favorite DESC, LOWER(name) ASC`
+    );
+
+    return result.rows.map(publicEquipment);
+}
+
+async function getEquipmentById(id) {
+    const equipmentId = validateId(id);
+
+    const result = await pool.query(
+        `SELECT
+            id,
+            name,
+            host,
+            port,
+            username,
+            description,
+            favorite,
+            created_at,
+            updated_at
+         FROM equipments
+         WHERE id = $1`,
+        [equipmentId]
+    );
+
+    return publicEquipment(result.rows[0]);
+}
+
+async function createEquipment(data, actorData) {
+    const actor = validateActor(actorData);
+    const equipment = validateData(data);
+
+    const encrypted = equipment.password
+        ? encryptPassword(equipment.password)
+        : null;
+
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        const result = await client.query(
+            `INSERT INTO equipments (
+                name,
+                host,
+                port,
+                username,
+                description,
+                favorite,
+                password_ciphertext,
+                password_nonce,
+                password_auth_tag
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            RETURNING
+                id,
+                name,
+                host,
+                port,
+                username,
+                description,
+                favorite,
+                created_at,
+                updated_at`,
+            [
+                equipment.name,
+                equipment.host,
+                equipment.port,
+                equipment.username,
+                equipment.description,
+                equipment.favorite,
+                encrypted?.ciphertext ?? null,
+                encrypted?.nonce ?? null,
+                encrypted?.authTag ?? null
+            ]
+        );
+
+        const created = result.rows[0];
+
+        await registerAudit(
+            client,
+            actor,
+            'equipment.create',
+            created.id,
+            { name: created.name }
+        );
+
+        await client.query('COMMIT');
+
+        return publicEquipment(created);
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
+async function updateEquipment(id, data, actorData) {
+    const equipmentId = validateId(id);
+    const actor = validateActor(actorData);
+
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        const currentResult = await client.query(
+            `SELECT
+                id,
+                name,
+                host,
+                port,
+                username,
+                description,
+                favorite
+             FROM equipments
+             WHERE id = $1
+             FOR UPDATE`,
+            [equipmentId]
+        );
+
+        const current = currentResult.rows[0];
+
+        if (!current) {
+            await client.query('ROLLBACK');
+            return null;
+        }
+
+        const equipment = validateData(data, current);
+
+        const encrypted = equipment.password
+            ? encryptPassword(equipment.password)
+            : null;
+
+        const result = await client.query(
+            `UPDATE equipments
+             SET
+                name = $1,
+                host = $2,
+                port = $3,
+                username = $4,
+                description = $5,
+                favorite = $6,
+                password_ciphertext = CASE
+                    WHEN $7::BOOLEAN THEN $8
+                    ELSE password_ciphertext
+                END,
+                password_nonce = CASE
+                    WHEN $7::BOOLEAN THEN $9
+                    ELSE password_nonce
+                END,
+                password_auth_tag = CASE
+                    WHEN $7::BOOLEAN THEN $10
+                    ELSE password_auth_tag
+                END
+             WHERE id = $11
+             RETURNING
+                id,
+                name,
+                host,
+                port,
+                username,
+                description,
+                favorite,
+                created_at,
+                updated_at`,
+            [
+                equipment.name,
+                equipment.host,
+                equipment.port,
+                equipment.username,
+                equipment.description,
+                equipment.favorite,
+                Boolean(encrypted),
+                encrypted?.ciphertext ?? null,
+                encrypted?.nonce ?? null,
+                encrypted?.authTag ?? null,
+                equipmentId
+            ]
+        );
+
+        const updated = result.rows[0];
+
+        await registerAudit(
+            client,
+            actor,
+            'equipment.update',
+            updated.id,
+            { name: updated.name }
+        );
+
+        await client.query('COMMIT');
+
+        return publicEquipment(updated);
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
+async function deleteEquipment(id, actorData) {
+    const equipmentId = validateId(id);
+    const actor = validateActor(actorData);
+
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        const result = await client.query(
+            `DELETE FROM equipments
+             WHERE id = $1
+             RETURNING id, name`,
+            [equipmentId]
+        );
+
+        const deleted = result.rows[0];
+
+        if (!deleted) {
+            await client.query('ROLLBACK');
+            return false;
+        }
+
+        await registerAudit(
+            client,
+            actor,
+            'equipment.delete',
+            deleted.id,
+            { name: deleted.name }
+        );
+
+        await client.query('COMMIT');
+
+        return true;
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
+module.exports = {
+    listEquipments,
+    getEquipmentById,
+    createEquipment,
+    updateEquipment,
+    deleteEquipment
+};
