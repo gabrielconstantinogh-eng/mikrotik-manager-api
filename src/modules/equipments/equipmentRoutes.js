@@ -163,7 +163,27 @@ async function equipmentRoutes(app) {
         }
 
         return reply.code(204).send();
-    });
+    }),
+
+        // Recuperar credenciais para conexão WinBox
+        app.get('/equipments/:id/credentials', {
+            ...authenticated,
+            schema: {
+                params: idSchema
+            }
+        }, async (request, reply) => {
+            const credentials = await equipmentService.getEquipmentCredentials(
+                request.params.id
+            );
+    
+            if (!credentials) {
+                return reply.code(404).send({
+                    error: 'Equipamento não encontrado.'
+                });
+            }
+    
+            return credentials;
+        });
 }
 
 module.exports = equipmentRoutes;

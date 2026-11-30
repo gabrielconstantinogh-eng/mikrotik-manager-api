@@ -2,7 +2,8 @@
 const pool = require('../config/database');
 
 const {
-    encryptPassword
+    encryptPassword,
+    decryptPassword
 } = require('./credentialEncryptionService');
 
 const ALLOWED_FIELDS = new Set([
@@ -288,6 +289,46 @@ async function getEquipmentById(id) {
     return publicEquipment(result.rows[0]);
 }
 
+async function getEquipmentCredentials(id) {
+    const equipmentId = validateId(id);
+
+    const result = await pool.query(
+        `SELECT
+            host,
+            port,
+            username,
+            password_ciphertext,
+            password_nonce,
+            password_auth_tag
+         FROM equipments
+         WHERE id = $1`,
+        [equipmentId]
+    );
+
+    const equipment = result.rows[0];
+
+    if (!equipment) {
+        return null;
+    }
+
+    let password = null;
+
+    if (equipment.password_ciphertext !== null) {
+        password = decryptPassword({
+            ciphertext: equipment.password_ciphertext,
+            nonce: equipment.password_nonce,
+            authTag: equipment.password_auth_tag
+        });
+    }
+
+    return {
+        host: equipment.host,
+        port: equipment.port,
+        username: equipment.username,
+        password
+    };
+}
+
 async function createEquipment(data, actorData) {
     const actor = validateActor(actorData);
     const equipment = validateData(data);
@@ -508,6 +549,7 @@ async function deleteEquipment(id, actorData) {
 module.exports = {
     listEquipments,
     getEquipmentById,
+    getEquipmentCredentials,
     createEquipment,
     updateEquipment,
     deleteEquipment
