@@ -1,0 +1,296 @@
+
+const pool = require('../../config/database');
+
+const {
+    encryptPassword,
+    decryptPassword
+} = require('../../services/credentialEncryptionService');
+
+const net = require('node:net');
+
+function validateEquipmentId(id) {
+    const value = String(id);
+
+    if (
+        !/^[1-9]\d*$/.test(value) ||
+        BigInt(value) > 9223372036854775807n
+    ) {
+        throw new Error('ID do equipamento inválido.');
+    }
+
+    return value;
+}
+
+function validateHost(host) {
+    return (
+        net.isIPv4(host) &&
+        host.startsWith('10.10.0.') &&
+        Number(host.split('.')[3]) >= 2 &&
+        Number(host.split('.')[3]) <= 254
+    );
+}
+
+async function saveSettings(equipmentId, data) {
+    const id = validateEquipmentId(equipmentId);
+
+    const {
+        enabled = false,
+        restPort = 8443,
+        username = 'mkmanager-monitor',
+        password
+    } = data;
+
+    if (typeof enabled !== 'boolean') {
+        throw new Error('Estado do monitoramento inválido.');
+    }
+
+    if (
+        !Number.isInteger(restPort) ||
+        restPort < 1 ||
+        restPort > 65535
+    ) {
+        throw new Error('Porta REST inválida.');
+    }
+
+    if (
+        typeof username !== 'string' ||
+        !username.trim() ||
+        username.length > 150 ||
+        username.includes(':')
+    ) {
+        throw new Error('Usuário REST inválido.');
+    }
+
+    if (
+        password !== undefined &&
+        (
+            typeof password !== 'string' ||
+            password.length === 0
+        )
+    ) {
+        throw new Error('Senha REST inválida.');
+    }
+
+    const encrypted = password === undefined
+        ? null
+        : encryptPassword(password);
+
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        const equipmentResult = await client.query(
+            `SELECT id, host
+             FROM equipments
+             WHERE id = $1
+             FOR UPDATE`,
+            [id]
+        );
+
+        const equipment = equipmentResult.rows[0];
+
+        if (!equipment) {
+            throw new Error('Equipamento não encontrado.');
+        }
+
+        if (!validateHost(equipment.host)) {
+            throw new Error(
+                'Equipamento fora da rede de monitoramento.'
+            );
+        }
+
+        const currentResult = await client.query(
+            `SELECT password_ciphertext
+             FROM monitoring_settings
+             WHERE equipment_id = $1
+             FOR UPDATE`,
+            [id]
+        );
+
+        const current = currentResult.rows[0];
+
+        if (
+            enabled &&
+            !encrypted &&
+            !current?.password_ciphertext
+        ) {
+            throw new Error(
+                'Informe a senha de monitoramento.'
+            );
+        }
+
+        const result = await client.query(
+            `INSERT INTO monitoring_settings (
+                equipment_id,
+                enabled,
+                rest_port,
+                username,
+                password_ciphertext,
+                password_nonce,
+                password_auth_tag
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+
+            ON CONFLICT (equipment_id)
+            DO UPDATE SET
+                enabled = EXCLUDED.enabled,
+                rest_port = EXCLUDED.rest_port,
+                username = EXCLUDED.username,
+
+                password_ciphertext = COALESCE(
+                    EXCLUDED.password_ciphertext,
+                    monitoring_settings.password_ciphertext
+                ),
+
+                password_nonce = COALESCE(
+                    EXCLUDED.password_nonce,
+                    monitoring_settings.password_nonce
+                ),
+
+                password_auth_tag = COALESCE(
+                    EXCLUDED.password_auth_tag,
+                    monitoring_settings.password_auth_tag
+                ),
+
+                status = 'unknown',
+                last_check_at = NULL,
+                last_success_at = NULL,
+                last_error = NULL
+
+            RETURNING
+                equipment_id,
+                enabled,
+                rest_port,
+                username,
+                status,
+                resource_interval_seconds,
+                interface_interval_seconds,
+                link_interval_seconds,
+                wireguard_interval_seconds,
+                updated_at`,
+            [
+                id,
+                enabled,
+                restPort,
+                username.trim(),
+                encrypted?.ciphertext ?? null,
+                encrypted?.nonce ?? null,
+                encrypted?.authTag ?? null
+            ]
+        );
+
+        await client.query('COMMIT');
+
+        return result.rows[0];
+
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
+async function getSettings(equipmentId) {
+    const id = validateEquipmentId(equipmentId);
+
+    const result = await pool.query(
+        `SELECT
+            equipment_id,
+            enabled,
+            rest_port,
+            username,
+            status,
+            resource_interval_seconds,
+            interface_interval_seconds,
+            link_interval_seconds,
+            wireguard_interval_seconds,
+            last_check_at,
+            last_success_at,
+            last_error,
+            updated_at,
+            (password_ciphertext IS NOT NULL)
+                AS has_password
+         FROM monitoring_settings
+         WHERE equipment_id = $1`,
+        [id]
+    );
+
+    return result.rows[0] ?? null;
+}
+
+async function listEnabledEquipments() {
+    const result = await pool.query(
+        `SELECT
+            e.id AS equipment_id,
+            e.name,
+            e.host,
+            m.rest_port,
+            m.username,
+            m.status,
+            m.resource_interval_seconds,
+            m.interface_interval_seconds,
+            m.link_interval_seconds,
+            m.wireguard_interval_seconds
+         FROM monitoring_settings m
+         JOIN equipments e
+            ON e.id = m.equipment_id
+         WHERE m.enabled = TRUE
+         ORDER BY e.id`
+    );
+
+    return result.rows;
+}
+
+async function getMonitoringCredentials(equipmentId) {
+    const id = validateEquipmentId(equipmentId);
+
+    const result = await pool.query(
+        `SELECT
+            e.host,
+            m.rest_port,
+            m.username,
+            m.password_ciphertext,
+            m.password_nonce,
+            m.password_auth_tag
+         FROM monitoring_settings m
+         JOIN equipments e
+            ON e.id = m.equipment_id
+         WHERE m.equipment_id = $1
+           AND m.enabled = TRUE`,
+        [id]
+    );
+
+    const row = result.rows[0];
+
+    if (!row) {
+        return null;
+    }
+
+    if (!validateHost(row.host)) {
+        throw new Error(
+            'Endereço de monitoramento inválido.'
+        );
+    }
+
+    const password = decryptPassword({
+        ciphertext: row.password_ciphertext,
+        nonce: row.password_nonce,
+        authTag: row.password_auth_tag
+    });
+
+    return {
+        host: row.host,
+        port: row.rest_port,
+        username: row.username,
+        password
+    };
+}
+
+module.exports = {
+    saveSettings,
+    getSettings,
+    listEnabledEquipments,
+    getMonitoringCredentials
+};
