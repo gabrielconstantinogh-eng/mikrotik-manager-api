@@ -2003,3 +2003,36 @@ utilizando Electron, IPC, preload e React.
 Não houve execução independente dos testes
 ou acesso SSH pelo assistente. Os resultados
 registrados foram fornecidos pelo desenvolvedor.
+
+## Minha VPS — métricas e serviços
+
+`GET /vps/status` exige o token Bearer de uma sessão ativa e o ID da conta
+na variável `VPS_STATUS_USER_IDS`. Configure a variável no ambiente da API
+com IDs separados por vírgula, sem espaços, e reinicie a API durante a
+implantação. Se a lista estiver vazia, nenhuma conta tem acesso à rota.
+Use o `id` da conta administradora retornado pelo login. A rota devolve
+401 para sessão inválida e 403 para conta autenticada sem acesso.
+
+Se o túnel da VPS usa `wg-quick` via systemd, configure
+`VPS_WIREGUARD_INTERFACE` com a interface real (por exemplo, `wg0` para
+`wg-quick@wg0.service`). Sem essa configuração, o WireGuard aparece como
+`unconfigured`.
+
+- `sampledAt` registra a hora UTC da coleta e `uptimeSeconds` indica o
+  tempo desde o boot da VPS. A API reaproveita a coleta por 5 segundos.
+- `cpu` informa núcleos lógicos, uso em uma amostra de 250 ms e médias de
+  carga de 1, 5 e 15 minutos. `memory` usa a memória disponível do Linux.
+- `disk` mede o sistema de arquivos de `/`. Espaço reservado pelo sistema
+  pode fazer com que a soma de usado e disponível fique abaixo do total.
+- `network` entrega contadores acumulados por interface, sem loopback.
+  Os bytes são strings decimais. Para exibir taxa, calcule a diferença
+  entre duas coletas com horários distintos e descarte deltas negativos.
+- `database.sizeBytes` informa o tamanho do banco da API como string decimal.
+  Campos de métricas indisponíveis podem ser `null`.
+- `services` reporta o estado das unidades systemd. O timer de retenção
+  ativo indica agendamento, e a unidade WireGuard ativa indica que ela
+  subiu. Para acompanhar conectividade, consulte as métricas dos peers
+  separadamente. `unknown` indica falha ao consultar o systemd.
+
+A rota é somente leitura e pode ser consultada a cada 5 segundos pela
+futura página do Electron.
