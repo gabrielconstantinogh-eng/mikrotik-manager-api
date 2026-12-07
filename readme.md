@@ -3,7 +3,7 @@
 > Documentação operacional da preparação da VPS, instalação e publicação da API, banco de dados, HTTPS e renovação automática de certificados.
 >
 > **Implantação inicial:** 29/11/2026  
-> **Última atualização:** sessão de 06/12/2026 — endpoints REST e refatoração modular (UTC−3)  
+> **Última atualização:** 07/12/2026 — módulo Minha VPS, homologação e testes (UTC−3)  
 > **Servidor:** Ubuntu 24.04  
 > **IP público:** `162.35.42.197`  
 > **Diretório da API:** `/opt/mikrotik-manager/api`  
@@ -2004,35 +2004,407 @@ Não houve execução independente dos testes
 ou acesso SSH pelo assistente. Os resultados
 registrados foram fornecidos pelo desenvolvedor.
 
-## Minha VPS — métricas e serviços
+---
 
-`GET /vps/status` exige o token Bearer de uma sessão ativa e o ID da conta
-na variável `VPS_STATUS_USER_IDS`. Configure a variável no ambiente da API
-com IDs separados por vírgula, sem espaços, e reinicie a API durante a
-implantação. Se a lista estiver vazia, nenhuma conta tem acesso à rota.
-Use o `id` da conta administradora retornado pelo login. A rota devolve
-401 para sessão inválida e 403 para conta autenticada sem acesso.
+# Parte VI — Minha VPS: monitoramento da infraestrutura do servidor (07/12/2026)
 
-Se o túnel da VPS usa `wg-quick` via systemd, configure
-`VPS_WIREGUARD_INTERFACE` com a interface real (por exemplo, `wg0` para
-`wg-quick@wg0.service`). Sem essa configuração, o WireGuard aparece como
-`unconfigured`.
+> Implementação assistida pelo Codex, revisão do código, homologação na VPS Ubuntu e integração à branch principal. Esta parte registra a situação do backend em 07/12/2026 (UTC−3).
 
-- `sampledAt` registra a hora UTC da coleta e `uptimeSeconds` indica o
-  tempo desde o boot da VPS. A API reaproveita a coleta por 5 segundos.
-- `cpu` informa núcleos lógicos, uso em uma amostra de 250 ms e médias de
-  carga de 1, 5 e 15 minutos. `memory` usa a memória disponível do Linux.
-- `disk` mede o sistema de arquivos de `/`. Espaço reservado pelo sistema
-  pode fazer com que a soma de usado e disponível fique abaixo do total.
-- `network` entrega contadores acumulados por interface, sem loopback.
-  Os bytes são strings decimais. Para exibir taxa, calcule a diferença
-  entre duas coletas com horários distintos e descarte deltas negativos.
-- `database.sizeBytes` informa o tamanho do banco da API como string decimal.
-  Campos de métricas indisponíveis podem ser `null`.
-- `services` reporta o estado das unidades systemd. O timer de retenção
-  ativo indica agendamento, e a unidade WireGuard ativa indica que ela
-  subiu. Para acompanhar conectividade, consulte as métricas dos peers
-  separadamente. `unknown` indica falha ao consultar o systemd.
+## 65. Contexto e objetivo
 
-A rota é somente leitura e pode ser consultada a cada 5 segundos pela
-futura página do Electron.
+O MikroTik Manager já dispõe de um motor de monitoramento autônomo para os equipamentos RouterOS, com coleta periódica, persistência de métricas, incidentes e retenção histórica. A feature **Minha VPS** complementa essa arquitetura permitindo acompanhar a infraestrutura que sustenta o próprio sistema: recursos do servidor Ubuntu, tamanho do banco de dados, tráfego de rede e estado dos serviços essenciais.
+
+O objetivo é disponibilizar uma visão operacional da VPS no aplicativo Desktop, sem exigir que o operador abra uma sessão SSH para consultar os indicadores básicos.
+
+O escopo desta etapa é exclusivamente o backend. A página Minha VPS no Electron/React, seus gráficos e o gerenciamento do ciclo de atualização ainda não foram implementados.
+
+## 66. Arquitetura e organização dos arquivos
+
+A funcionalidade foi implementada como um domínio independente, preservando a organização modular da Parte V.
+
+```text
+src/
+├── app.js
+└── modules/
+    └── vps/
+        ├── vpsRoutes.js
+        └── vpsStatus.js
+
+tests/
+└── vps/
+    ├── vpsRoutes.test.js
+    └── vpsStatus.test.js
+```
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `src/app.js` | Registra o plugin de rotas da VPS e injeta o pool PostgreSQL existente. |
+| `src/modules/vps/vpsRoutes.js` | Autenticação, autorização por ID de usuário, rate limit, cache e compartilhamento de coletas concorrentes. |
+| `src/modules/vps/vpsStatus.js` | Coleta e normaliza os indicadores do Linux, PostgreSQL e systemd. |
+| `tests/vps/vpsRoutes.test.js` | Testa o comportamento HTTP, as permissões e o controle de coletas. |
+| `tests/vps/vpsStatus.test.js` | Testa o coletor com fontes de dados simuladas. |
+
+Fluxo da requisição:
+
+```text
+Electron (integração futura)
+        |
+        | HTTPS + Bearer access token
+        v
+Nginx -> Fastify -> GET /vps/status
+        |
+        | JWT + sessão ativa + ID autorizado + rate limit
+        v
+vpsRoutes.js
+        |
+        | cache em memória / coleta compartilhada
+        v
+vpsStatus.js
+        |
+        +-- node:os             (CPU, load average, uptime, RAM total)
+        +-- /proc/meminfo       (memória disponível)
+        +-- statfs('/')         (capacidade e ocupação do filesystem)
+        +-- /proc/net/dev       (contadores das interfaces)
+        +-- PostgreSQL          (tamanho do banco)
+        +-- systemctl show      (estado dos serviços)
+```
+
+Não foi criado um processo systemd adicional. A coleta ocorre no processo da API, sob demanda, utilizando módulos nativos do Node.js, o Fastify e o pool PostgreSQL já existente.
+
+Não houve novas dependências NPM, migrations, tabelas ou alterações no motor de monitoramento RouterOS. A feature não grava séries temporais da VPS no PostgreSQL e não depende do Scheduler nem da rotina de retenção para funcionar.
+
+## 67. Configuração e segurança
+
+### 67.1 Variáveis de ambiente
+
+As variáveis devem ser configuradas no ambiente do serviço da API (na implantação atual, no arquivo `/opt/mikrotik-manager/api/.env`).
+
+```dotenv
+# Monitoramento da própria VPS
+VPS_STATUS_USER_IDS=1
+VPS_WIREGUARD_INTERFACE=wg0
+```
+
+| Variável | Finalidade |
+|---|---|
+| `VPS_STATUS_USER_IDS` | Lista de IDs de contas autorizadas, separados por vírgula. Exemplo: `1,2`. Se ausente ou vazia, nenhuma conta tem acesso. |
+| `VPS_WIREGUARD_INTERFACE` | Nome da interface gerenciada por wg-quick. Exemplo: `wg0`. |
+
+O ID deve corresponder a uma conta real retornada pelo endpoint `POST /auth/login`, no campo `user.id`. Não se trata do UID do Linux nem de um novo papel administrativo no banco. O código utiliza uma lista explícita de IDs, independente do acesso normal às rotas de equipamentos.
+
+Para identificar a interface WireGuard:
+
+```bash
+sudo wg show interfaces
+```
+
+Na homologação, foi identificada a interface `wg0` e autorizado o usuário de ID 1. Em outras instalações, esses valores devem ser adaptados.
+
+O nome da interface é validado pelo padrão `^[a-zA-Z0-9_-]{1,15}$`. Se estiver ausente ou não for válido, a unidade WireGuard não é consultada e seu estado será `unconfigured`.
+
+As configurações são lidas durante o registro das rotas; após alterá-las, reiniciar somente a API. Manter o arquivo .env protegido e fora do Git.
+
+### 67.2 Autenticação e autorização
+
+A rota reutiliza o mecanismo `app.authenticate` da API:
+
+- Verifica o JWT e exige uma sessão válida no PostgreSQL, não revogada, não expirada e associada a um usuário ativo.
+- Confere o identificador `sub` do token contra a lista de usuários autorizados.
+- Verifica a autorização antes de entregar inclusive uma resposta já presente no cache.
+- Configura o rate limit para 30 requisições por minuto por conta, usando o ID autenticado e o IP como fallback.
+- Define `Cache-Control: no-store` no handler, para evitar armazenamento de respostas por clientes e caches HTTP intermediários.
+- Não oferece operações de escrita, reinicialização de serviços, execução de comandos fornecidos pelo cliente ou alteração da configuração da VPS.
+
+As unidades systemd consultadas são predefinidas no código, com a exceção do nome validado da interface WireGuard. A execução utiliza `execFile` com argumentos separados, sem shell, timeout de 1.500 ms por consulta e limite de saída de 8 KiB.
+
+A API continua sendo executada pela conta de serviço existente, sem necessidade de ampliar permissões para root. As informações de infraestrutura são restritas aos usuários explicitamente autorizados.
+
+## 68. Contrato REST
+
+### 68.1 Endpoint
+
+| Propriedade | Valor |
+|---|---|
+| Método | GET |
+| Caminho | `/vps/status` |
+| Autenticação | `Authorization: Bearer <accessToken>` |
+| Autorização | ID presente em `VPS_STATUS_USER_IDS` |
+| Parâmetros | Nenhum necessário |
+| Limite | 30 requisições por minuto por conta |
+| Atualização sugerida | 5 segundos |
+| Persistência histórica | Não implementada para a VPS |
+
+| Código HTTP | Significado |
+|---|---|
+| 200 | Consulta autorizada; pode conter indicadores indisponíveis. |
+| 401 | Token ausente, inválido ou sessão inválida/expirada/revogada. |
+| 403 | Conta autenticada, mas não autorizada para esta funcionalidade. |
+| 429 | Limite de requisições excedido. |
+| 5xx | Falha interna não tratada ou indisponibilidade da infraestrutura HTTP. |
+
+### 68.2 Estrutura da resposta
+
+Exemplo ilustrativo de resposta HTTP 200, com valores reduzidos para documentar o formato, não para representar uma coleta atual:
+
+```json
+{
+  "sampledAt": "2026-12-07T19:59:59.592Z",
+  "uptimeSeconds": 3600,
+  "cpu": {
+    "logicalCores": 1,
+    "usagePercent": 20.5,
+    "loadAverage": [0.15, 0.09, 0.05]
+  },
+  "memory": {
+    "totalBytes": 2147483648,
+    "availableBytes": 1610612736,
+    "usedBytes": 536870912
+  },
+  "disk": {
+    "totalBytes": 40000000000,
+    "usedBytes": 7000000000,
+    "availableBytes": 31000000000
+  },
+  "network": [
+    {
+      "name": "eth0",
+      "receivedBytes": "100000000",
+      "transmittedBytes": "50000000"
+    },
+    {
+      "name": "wg0",
+      "receivedBytes": "20000000",
+      "transmittedBytes": "10000000"
+    }
+  ],
+  "database": {
+    "sizeBytes": "32000000"
+  },
+  "services": {
+    "wireguard": { "state": "active", "subState": "exited" },
+    "api": { "state": "active", "subState": "running" },
+    "monitoring": { "state": "active", "subState": "running" },
+    "retention": { "state": "active", "subState": "waiting" },
+    "postgresql": { "state": "active", "subState": "exited" },
+    "nginx": { "state": "active", "subState": "running" }
+  }
+}
+```
+
+### 68.3 Indicadores e origem dos dados
+
+| Campo | Origem e interpretação |
+|---|---|
+| `sampledAt` | Timestamp ISO 8601 em UTC, atribuído ao concluir a coleta. |
+| `uptimeSeconds` | Tempo de atividade do sistema operacional desde o boot, em segundos inteiros; não é o uptime do processo Node.js. |
+| `cpu.logicalCores` | Quantidade de CPUs lógicas retornadas por `os.cpus()`. |
+| `cpu.usagePercent` | Uso agregado da CPU, calculado pela diferença dos contadores entre duas observações separadas por aproximadamente 250 ms. Arredondado a uma casa decimal; pode ser null se a amostra for inválida. |
+| `cpu.loadAverage` | Médias de carga do Linux nos últimos 1, 5 e 15 minutos. Não são porcentagens de CPU. |
+| `memory.totalBytes` | Memória física total retornada por `os.totalmem()`. |
+| `memory.availableBytes` | Valor MemAvailable de /proc/meminfo, convertido de KiB para bytes. |
+| `memory.usedBytes` | Memória total menos disponível. Considera memória recuperável pelo Linux e não equivale à soma do RSS dos processos. |
+| `disk.totalBytes` | Capacidade do filesystem montado em /. |
+| `disk.usedBytes` | Blocos totais menos blocos livres, multiplicados pelo tamanho do bloco. |
+| `disk.availableBytes` | Blocos disponíveis para usuários sem privilégios, convertidos em bytes. |
+| `network` | Interfaces presentes em /proc/net/dev, exceto loopback (lo), com contadores acumulados RX e TX. |
+| `database.sizeBytes` | Resultado de `pg_database_size(current_database())` para o banco utilizado pela API. |
+| `services` | Estados das unidades systemd consultadas durante a coleta. |
+
+O espaço reservado pelo filesystem explica por que a soma dos bytes utilizados e disponíveis pode ser menor do que a capacidade total. A métrica não abrange outros filesystems montados separadamente.
+
+O tamanho do banco representa o banco PostgreSQL atual, incluindo suas estruturas de armazenamento; não é o tamanho exclusivo das métricas RouterOS, nem representa backups, WAL ou todo o consumo de disco do PostgreSQL.
+
+Os contadores RX/TX e o tamanho do banco são representados como strings decimais. Os contadores não devem ser convertidos prematuramente em Number, pois podem exceder o limite de precisão inteira do JavaScript.
+
+Falhas na leitura de memória, disco, rede ou banco resultam em null no respectivo campo, preservando os demais indicadores disponíveis. Uma resposta HTTP 200 não garante que todas as fontes tenham sido consultadas com sucesso.
+
+## 69. Coleta, cache e controle de carga
+
+A coleta é iniciada quando um usuário autorizado solicita o endpoint e não há uma amostra válida no cache. As fontes de métricas são consultadas em paralelo, incluindo a consulta de tamanho do banco, cujo timeout de consulta é de 2 segundos.
+
+O resultado permanece em memória por 5.000 ms, contados a partir da conclusão da coleta, com controle de expiração por relógio monotônico (`performance.now()`).
+
+Requisições simultâneas que chegam durante uma coleta pendente compartilham a mesma Promise. Isso evita duplicar consultas ao PostgreSQL, ao systemd e aos arquivos de /proc.
+
+O cache é local ao processo da API e é descartado quando ele reinicia. O header HTTP no-store não desabilita esse cache interno.
+
+Se não houver requisições ao endpoint, não há coleta periódica específica da VPS. Uma atualização do Desktop a cada 5 segundos equivale a aproximadamente 12 requisições por minuto por janela, abaixo do limite por conta em condições normais. A coleta efetiva pode ser menos frequente, conforme a expiração do cache e o tempo das consultas.
+
+Não existe, nesta implementação, histórico persistente de CPU, RAM, disco, tráfego ou disponibilidade dos serviços da VPS.
+
+## 70. Monitoramento dos serviços systemd
+
+| Chave no JSON | Unidade consultada | Estado observado na homologação |
+|---|---|---|
+| api | mikrotik-api.service | active / running |
+| monitoring | mikrotik-monitor.service | active / running |
+| retention | mikrotik-retention.timer | active / waiting |
+| postgresql | postgresql.service | active / exited |
+| nginx | nginx.service | active / running |
+| wireguard | wg-quick@wg0.service | active / exited |
+
+A consulta utiliza as propriedades LoadState, ActiveState e SubState do systemd.
+
+- `active / running`: unidade ativa com processo em execução.
+- `active / waiting`: timer ativo, aguardando disparo.
+- `active / exited`: unidade ativa após encerramento do processo de inicialização; pode ser normal para unidades de configuração ou agregadoras.
+- `inactive` e `failed`: estados retornados pelo systemd que devem ser distinguidos pela interface.
+- `not-found`: unidade não encontrada.
+- `unknown`: falha ao consultar o estado ou ausência de informação de atividade.
+- `unconfigured`: consulta da unidade WireGuard não configurada.
+
+O estado do timer não comprova o sucesso da última execução da retenção. A unidade postgresql.service pode ser uma unidade agregadora; a consulta de tamanho do banco e o endpoint /health fornecem evidência adicional da comunicação com o PostgreSQL.
+
+O estado active / exited do wg-quick é compatível com o funcionamento normal do WireGuard no kernel, mas não comprova que todos os peers estejam conectados ou com handshake recente. O monitoramento dos peers RouterOS continua sendo responsabilidade do módulo existente. A feature Minha VPS não enumera peers locais da VPS.
+
+## 71. Implantação e homologação em ambiente real
+
+A implementação foi publicada inicialmente na branch `feat/minha-vps-status` e testada na VPS Ubuntu existente.
+
+Durante a primeira tentativa, foi feito o git fetch sem a troca efetiva da branch. Como a API ainda executava a main anterior à implementação, a rota retornou HTTP 404. Também houve uma resposta HTTP 502 imediatamente após a reinicialização, compatível com a indisponibilidade temporária do upstream durante a inicialização do Node.js.
+
+A troca correta de branch, a execução dos testes e a reinicialização da API resolveram o problema. A configuração do .env já havia sido realizada.
+
+Sequência operacional reproduzível para uma implantação futura, partindo da main e com a árvore de trabalho limpa:
+
+```bash
+cd /opt/mikrotik-manager/api
+git status --short
+git pull --ff-only origin main
+npm test
+```
+
+Prosseguir somente se não houver alterações locais conflitantes e os testes forem aprovados. Conferir as duas variáveis da seção 67 antes de reiniciar a API.
+
+```bash
+sudo systemctl restart mikrotik-api.service
+sudo systemctl status mikrotik-api.service --no-pager
+```
+
+Aguardar a disponibilidade HTTP antes de testar novas rotas. A indicação active do systemd, isoladamente, não garante que o Fastify já esteja aceitando conexões.
+
+```bash
+BASE="https://162.35.42.197"
+
+for attempt in $(seq 1 10); do
+    if curl -fsS --max-time 3 "$BASE/health"; then
+        echo
+        break
+    fi
+    sleep 1
+done
+
+curl -i "$BASE/vps/status"
+```
+
+Se /health continuar falhando, interromper a validação e consultar os logs da API. O teste sem token deve retornar HTTP 401. Para uma consulta autorizada, obter um access token válido pelo login existente e mantê-lo somente na sessão do terminal, na variável TOKEN:
+
+```bash
+printf 'Authorization: Bearer %s\n' "$TOKEN" |
+    curl -fsS -H @- "$BASE/vps/status" |
+    python3 -m json.tool
+```
+
+Não registrar senhas, tokens ou o conteúdo integral do .env na documentação. Não desabilitar a validação TLS do curl. Não é necessário reiniciar o monitor, o PostgreSQL, o Nginx ou o WireGuard exclusivamente para implantar esta feature.
+
+### 71.1 Evidências da homologação
+
+A coleta real foi concluída em 07/12/2026 às 16:59:59, horário de Brasília (19:59:59 UTC). Todos os grupos de métricas foram retornados sem campos indisponíveis.
+
+| Indicador | Resultado observado |
+|---|---:|
+| CPUs lógicas | 1 |
+| Uso instantâneo de CPU | 34,6% |
+| Load average (1 / 5 / 15 min) | 0,15 / 0,09 / 0,05 |
+| RAM total | 1,92 GiB |
+| RAM utilizada | 604,7 MiB (30,7%) |
+| RAM disponível | 1,33 GiB |
+| Disco total | 37,29 GiB |
+| Disco utilizado | 6,35 GiB |
+| Disco disponível | 29,03 GiB |
+| Tamanho do banco | 32.652.311 bytes (31,14 MiB) |
+| Uptime | 708.335 segundos (8 dias, 4 horas e 45 minutos) |
+| Interfaces identificadas | eth0 e wg0 |
+
+O endpoint /health confirmou API online e banco conectado. A requisição sem token retornou HTTP 401 e a requisição autenticada com a conta autorizada retornou o JSON completo com HTTP 200.
+
+Os valores acima constituem uma fotografia pontual da infraestrutura, não uma avaliação de capacidade, disponibilidade sustentada ou teste de carga.
+
+## 72. Testes automatizados e regressão
+
+Após a homologação inicial, foram acrescentados nove testes específicos com `node:test`, mantendo o padrão da suíte existente.
+
+| Arquivo | Cenário validado |
+|---|---|
+| vpsRoutes.test.js | HTTP 401 sem autenticação. |
+| vpsRoutes.test.js | HTTP 403 para conta não autorizada, inclusive com cache preenchido. |
+| vpsRoutes.test.js | HTTP 200 para conta autorizada, incluindo Cache-Control. |
+| vpsRoutes.test.js | Bloqueio com VPS_STATUS_USER_IDS vazia. |
+| vpsRoutes.test.js | Expiração do cache no limite exato de 5 segundos. |
+| vpsRoutes.test.js | Compartilhamento de coleta entre requisições concorrentes. |
+| vpsRoutes.test.js | HTTP 429 após 30 requisições e isolamento entre contas. |
+| vpsStatus.test.js | Preservação das informações disponíveis quando outras fontes falham. |
+| vpsStatus.test.js | Preservação exata de contadores de 64 bits na serialização JSON. |
+
+Os testes utilizam Fastify inject e mocks para autenticação, relógio, fontes de métricas, systemctl e consulta PostgreSQL. Não exigem acesso à VPS ou ao banco de produção.
+
+Resultados da execução na VPS:
+
+| Indicador | Antes | Depois |
+|---|---:|---:|
+| Testes | 254 | 263 |
+| Aprovados | 254 | 263 |
+| Falhas | 0 | 0 |
+
+A última execução informada durou aproximadamente 5,89 segundos, sem testes cancelados ou ignorados.
+
+Os testes isolados de rota não substituem a validação integral da autenticação JWT real. Os retornos 401 e 200 foram confirmados via HTTPS na VPS; o retorno 403, a expiração do cache, a concorrência e o rate limit foram validados pelos testes automatizados. Não foi realizado teste de carga prolongado.
+
+## 73. Versionamento e encerramento da implementação
+
+| Commit | Descrição |
+|---|---|
+| [2f8aa75](https://github.com/gabrielconstantinogh-eng/mikrotik-manager-api/commit/2f8aa75) | feat(vps): exponha métricas e estado dos serviços |
+| [3a954f8](https://github.com/gabrielconstantinogh-eng/mikrotik-manager-api/commit/3a954f85f8f67e740f3091ebb3ab21962f434ea8) | test(vps): cubra acesso, cache e coleta do status |
+
+Em 07/12/2026, os dois commits foram integrados à main por fast-forward e publicados no GitHub. Ao término da operação, main e feat/minha-vps-status apontavam para 3a954f8, sem divergências. A árvore de trabalho da VPS estava limpa.
+
+A verificação HTTP /health posterior ao push confirmou API online e PostgreSQL conectado. Como o segundo commit acrescentava apenas arquivos de teste, não foi necessária uma nova reinicialização do processo da API.
+
+O backend da feature é considerado homologado para o escopo do MVP, sem que isso represente uma auditoria completa de segurança ou capacidade.
+
+## 74. Próximo marco: integração Desktop
+
+A futura página Minha VPS deve seguir a arquitetura modular do repositório mikrotik-manager, reutilizando o cliente HTTP autenticado no processo principal do Electron, com exposição restrita via IPC/preload e componentes React.
+
+Indicadores previstos: cards de CPU, RAM, disco, tamanho do banco, uptime, carga média, interfaces de rede e estados dos serviços.
+
+Diretrizes para a implementação:
+
+- Atualizar os dados a cada 5 segundos enquanto a página estiver ativa, evitando requisições sobrepostas e encerrando a atualização ao sair da tela.
+- Tratar HTTP 401 pelo fluxo de autenticação existente, 403 como falta de autorização e 429 respeitando o limite da API. Ocultar ou restringir a navegação conforme o desenho de permissões do Desktop, sem substituir a autorização no backend.
+- Mostrar horário da última coleta, estados de carregamento, indisponibilidade e dados parciais. Não apresentar null como zero nem unknown como serviço ativo.
+- Usar unidades coerentes: MiB/GiB para medidas binárias, MB/GB para medidas decimais, e rótulos explícitos.
+- Calcular uso de RAM e disco sobre os respectivos totais, tratando divisão por zero e métricas inválidas.
+- Construir gráficos de CPU e rede em memória, sem pressupor histórico anterior à abertura da página.
+- Interpretar os contadores RX/TX com BigInt e calcular suas diferenças entre amostras com sampledAt distintos. Descartar intervalos não positivos, amostras repetidas ou deltas negativos, que podem indicar reinício de contador.
+
+Para a taxa de tráfego em bits por segundo:
+
+```text
+intervaloSegundos = (timestampAtual - timestampAnterior) / 1000
+taxaRX_bps = (deltaBytesRecebidos * 8) / intervaloSegundos
+taxaTX_bps = (deltaBytesTransmitidos * 8) / intervaloSegundos
+```
+
+Os timestamps da fórmula estão em milissegundos. Efetuar a subtração dos contadores como BigInt antes de converter a diferença para representação numérica apropriada ao gráfico. Os valores representam tráfego observado na interface, não capacidade contratada do link. Não somar indiscriminadamente eth0 e wg0, pois o tráfego encapsulado pelo túnel pode ser contabilizado em ambas.
+
+Não está previsto nesta etapa criar tabelas de histórico da VPS, alarmes de infraestrutura, monitoramento de peers locais, métricas de swap ou temperatura, nem operações administrativas remotas sobre serviços. Essas extensões exigem requisitos e decisões próprias.
+
+A integração com o Desktop permanece pendente. O desenvolvimento continuará em modo npm run dev até o MVP.
+
+## 75. Fontes e limites da Parte VI
+
+Base documental: código e commits publicados no GitHub, revisão dos módulos VPS e dos nove testes, e registros de terminal da VPS apresentados pelo desenvolvedor em 07/12/2026.
+
+As evidências de execução dos testes, consultas HTTP e publicação Git foram fornecidas pelo desenvolvedor. A revisão da documentação e do código foi realizada pelo assistente, sem acesso SSH independente ao servidor. Nenhum resultado não executado foi registrado como concluído.
