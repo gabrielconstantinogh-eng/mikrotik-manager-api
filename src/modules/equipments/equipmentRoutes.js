@@ -1,4 +1,4 @@
-const equipmentService = require('../../../services/equipmentService');
+const equipmentService = require('../../services/equipmentService');
 
 const idSchema = {
     type: 'object',

@@ -8,6 +8,7 @@ const pool = require('./config/database');
 const authRoutes = require('./modules/auth/authRoutes');
 
 const equipmentRoutes = require('./modules/equipments/equipmentRoutes');
+const monitoringRoutes = require('./modules/monitoring/monitoringRoutes');
 
 const app = Fastify({
     logger: true,
@@ -70,6 +71,7 @@ app.decorate('authenticate', async function (request, reply) {
         await app.register(authRoutes);
 
         await app.register(equipmentRoutes);
+        await app.register(monitoringRoutes);
 
         app.get('/health', async (request, reply) => {
             try {

@@ -5,7 +5,8 @@ const MONITORING_LOCK_ID = 704006;
 
 async function acquireMonitoringLock(
     database = pool,
-    onLost = () => {}
+    onLost = () => {},
+    lockId = MONITORING_LOCK_ID
 ) {
     const client = await database.connect();
 
@@ -42,7 +43,7 @@ async function acquireMonitoringLock(
             SELECT pg_try_advisory_lock(
                 $1::BIGINT
             ) AS acquired
-        `, [MONITORING_LOCK_ID]);
+        `, [lockId]);
 
         if (lost) {
             throw new Error(
@@ -73,7 +74,7 @@ async function acquireMonitoringLock(
                             SELECT pg_advisory_unlock(
                                 $1::BIGINT
                             ) AS released
-                        `, [MONITORING_LOCK_ID]);
+                        `, [lockId]);
 
                         if (result.rows[0]?.released !== true) {
                             throw new Error(

@@ -1425,3 +1425,333 @@ Estado atual deve distinguir desabilitado, desconhecido, desatualizado e inacess
 A atualização usa como base o README de 1047 linhas publicado na branch `main`, cujo blob Git é `f6ee68cba9595fc88315c476973557cd05ef1768`. A cópia local de referência foi conferida pelo hash do conteúdo. Foram consultados no GitHub os módulos relevantes do commit base, as migrations e testes existentes, e utilizados os scripts de alteração e saídas de terminal desta sessão. As Partes I e II foram preservadas como histórico; o cabeçalho foi atualizado e a Parte III registra o estado mais recente.
 
 As alterações locais desta sessão ainda não puderam ser inspecionadas diretamente no GitHub. Os resultados de teste e de implantação são os relatados pelo usuário; não houve execução independente da suíte ou acesso SSH pelo assistente. A validação real do primeiro ciclo do processo novo e o hash do commit desta sessão permanecem pendentes. Nenhum segredo foi adicionado ao documento.
+---
+
+# Parte IV — Implementação e validação da API REST de monitoramento (06/12/2026)
+
+## 44. Contexto e marco de partida
+
+A sessão de desenvolvimento de endpoints ocorreu na noite de 06/12/2026 (UTC−3); os registros UTC da VPS já indicam 07/12/2026. Esta parte atualiza as pendências e propostas das seções 31 e 42, mantendo as partes anteriores como registro histórico.
+
+O marco anterior foi publicado na branch `main` do repositório `gabrielconstantinogh-eng/mikrotik-manager-api` no commit `097aac0d7cef652574ff92a24780fe86c2adf5e4`, às 22:17:09 de 06/12/2026 (Brasília), com a mensagem `fix(monitoring): endurece segurança e consistência do motor de monitoramento`. O commit foi consultado no GitHub. O novo PID 137402 apresentou coletas reais dos quatro coletores após o reinício anterior, com intervalos aproximados de 34 s para recursos/interfaces/links e 67 s para WireGuard. A validação operacional pendente da Parte III foi, portanto, concluída no laboratório.
+
+Durante a inspeção do commit, identificou-se que `equipmentRoutes.js` havia sido deslocado para `src/modules/monitoring/equipments/`, enquanto `src/app.js` ainda apontava para `src/modules/equipments/equipmentRoutes.js`. A correção proposta e aplicada consistiu em restaurar o caminho original com `git mv` e ajustar a importação de `equipmentService` para `../../services/equipmentService`. A importação e a inicialização posterior da API foram bem-sucedidas. Não houve alteração planejada do contrato do CRUD de equipamentos.
+
+Objetivo desta sessão: disponibilizar os dez endpoints planejados, com leitura do PostgreSQL, autenticação e gestão de sessões já existentes, validação, limites, gravações auditadas e proteção concorrente das configurações. Não foram criadas migrations adicionais nem alterados os intervalos de coleta, roteamento do MikroTik ou unidades systemd.
+
+## 45. Arquitetura e inventário de módulos
+
+O fluxo de leitura é Desktop (Electron Main/preload) → HTTPS/Nginx → Fastify → serviço → repository → PostgreSQL. O Monitoring Engine permanece autônomo e independente das requisições do Desktop. Nenhum GET de monitoramento inicia uma coleta RouterOS. O renderer ainda não foi integrado aos novos endpoints.
+
+| Módulo | Responsabilidade |
+|---|---|
+| `src/app.js` | Registrar `monitoringRoutes` depois das rotas existentes, reutilizando `app.authenticate` |
+| `src/modules/equipments/equipmentRoutes.js` | Caminho original restaurado |
+| `src/modules/monitoring/monitoringRoutes.js` | Dez rotas, validação de parâmetros e tratamento de erros |
+| `monitoringReadRepository.js` | Overview, equipamento, interfaces, WAN e WireGuard |
+| `monitoringReadService.js` | Paginação, projeção e validade temporal de estados/métricas |
+| `monitoringHistoryRepository.js` | Consulta histórica parametrizada, escopos e agregação |
+| `monitoringHistoryService.js` | Validação de métrica, resolução, período e normalização de pontos |
+| `monitoringEventReadRepository.js` | Consulta de incidentes, filtros, resumo e detalhes permitidos |
+| `monitoringEventReadService.js` | Filtros, duração, paginação e contrato de incidentes |
+| `monitoringConfigGuard.js` | Chave de lock por equipamento e registro de auditoria |
+| `monitoringConfigService.js` | Leitura pública de configuração, PUT e PATCH estritos |
+| `monitoringRepository.js` | Gravação de configurações com auditoria/lock quando chamado com ator; listagem habilitada filtrável por ID |
+| `monitoringLockService.js` | Generalização do identificador do advisory lock |
+| `monitoringScheduler.js` | Lock individual por ciclo, releitura de configuração e liberação em finally |
+
+Os nomes sem prefixo na tabela pertencem a `src/modules/monitoring/`. Os cinco novos arquivos de teste são `monitoringRoutes.test.js`, `monitoringNetworkRoutes.test.js`, `monitoringHistory.test.js`, `monitoringEventRead.test.js` e `monitoringConfig.test.js`, sob `tests/monitoring/`.
+
+A implementação usa CommonJS, `node:test`, `node:assert/strict` e `Fastify.inject`. Os repositories utilizam SQL parametrizado; nomes dinâmicos de escopo/resolução são controlados por listas permitidas. As novas suítes HTTP usam autenticação simulada e dependências injetadas, protegendo contra acesso involuntário ao pool real nos harnesses. A validação HTTPS separada utiliza autenticação e sessões reais.
+
+## 46. Contrato REST comum
+
+Base HTTPS: `https://162.35.42.197`. Usar `Authorization: Bearer <accessToken>` obtido em `POST /auth/login`; renovações e logout seguem o contrato de autenticação existente. O `app.authenticate` verifica JWT e sessão vigente no PostgreSQL, incluindo usuário ativo. Todas as dez rotas de monitoramento são protegidas pelo hook `onRequest` do plugin. O modelo de acesso é compartilhado entre usuários autenticados da empresa; não há segregação por cliente/tenant nem RBAC novo neste marco.
+
+| Método | Caminho | Finalidade |
+|---|---|---|
+| GET | `/monitoring/overview` | Resumo e equipamentos paginados |
+| GET | `/monitoring/equipments/:id` | Estado atual e últimas métricas de recursos |
+| GET | `/monitoring/equipments/:id/interfaces` | Inventário de interfaces |
+| GET | `/monitoring/equipments/:id/links` | WAN, taxas e última sondagem válida |
+| GET | `/monitoring/equipments/:id/wireguard` | Peers, handshake, contadores e taxas |
+| GET | `/monitoring/equipments/:id/metrics` | Uma série histórica por consulta |
+| GET | `/monitoring/events` | Incidentes e resumo filtrado |
+| GET | `/monitoring/equipments/:id/settings` | Configuração pública |
+| PUT | `/monitoring/equipments/:id/settings` | Atualização auditada da configuração |
+| PATCH | `/monitoring/interfaces/:id` | Classificação/alertas auditados |
+
+IDs de equipamento, interface e peer são strings decimais positivas, com valor máximo `9223372036854775807` (BIGINT PostgreSQL). Não converter IDs e contadores acumulados de 64 bits para `Number` indiscriminadamente. Contadores retornam como strings decimais ou `null`. Datas são UTC ISO 8601; o Desktop poderá exibir em horário local. Representações UTC com `Z` ou `+00:00` são equivalentes nas respostas. Parâmetros temporais de entrada das consultas históricas exigem `Z` (com segundos e milissegundos opcionais de três dígitos).
+
+Paginação dos endpoints que listam itens: `limit` padrão 50, mínimo 1, máximo 100; `offset` padrão 0, máximo 10000. Overview e eventos retornam total de todos os registros filtrados; interfaces, WAN e peers utilizam `limit + 1` para determinar `has_more` sem total. Ordenação por ID numérico, exceto eventos (início e ID decrescentes). Paginação por offset não é um snapshot estável entre requisições se o inventário mudar.
+
+| HTTP | Significado |
+|---|---|
+| 200 | Consulta ou atualização bem-sucedida; série/lista vazia também é válida |
+| 400 | ID, filtro, período ou corpo inválido, ou configuração sem credencial necessária |
+| 401 | Token ausente/inválido ou sessão revogada/expirada |
+| 404 | Equipamento/escopo/interface inexistente nas rotas de detalhe/configuração/histórico |
+| 409 | Alteração concorrente com coleta ou outra configuração (tentar posteriormente) |
+| 413 | Corpo de escrita acima do limite de 4096 bytes |
+| 415 | Tipo de conteúdo não suportado |
+| 500 | Falha interna; mensagem genérica sem detalhes SQL |
+
+Não há endpoint de devolução de senha de monitoramento. Não incluir senha, ciphertext, nonce, auth tag, chaves privadas ou pré-compartilhadas em respostas ou logs. As rotas de configuração retornam apenas `has_password` como indicador de credencial. O endpoint WG também omite a chave pública. Metadados de rede e nomes de usuários REST são informações internas e permanecem protegidos por autenticação. O endpoint de credenciais do CRUD antigo para WinBox tem finalidade distinta e não deve ser confundido com monitoramento.
+
+## 47. Overview, detalhe e inventário
+
+### 47.1 Overview
+
+`GET /monitoring/overview?limit=50&offset=0` retorna `as_of`, `summary`, `pagination` e `items`. O resumo contém `total`, `online`, `offline`, `auth_error`, `tls_error`, `api_error`, `unknown`, `disabled` e `not_configured`, inclusive contagens zero. O LEFT JOIN com `monitoring_settings` inclui equipamentos ainda não configurados. Cada item inclui `equipment_id`, `name`, `host`, `description`, `favorite`, `configured`, `enabled`, `reported_status`, `status`, `last_check_at`, `last_success_at`, quatro intervalos de coleta e `as_of`.
+
+`reported_status` é o último estado persistido; `status` é o estado efetivo calculado na consulta. Equipamentos sem configuração são `not_configured`; desabilitados são `disabled`; observações ausentes, futuras ou antigas são `unknown`. Para estados monitorados, a idade máxima do último check é `max(30, min(resource_interval_seconds, interface_interval_seconds) * 3)` segundos; `online` exige também último sucesso válido nessa janela. Um status antigo de falha não deve ser exibido como indisponibilidade atual comprovada.
+
+### 47.2 Detalhe de equipamento
+
+`GET /monitoring/equipments/1` retorna os campos do overview e `resources`, com as últimas amostras de `cpu_load`, `memory_total`, `memory_free`, `memory_used`, `memory_usage`, `disk_total`, `disk_free`, `disk_used`, `disk_usage`, `uptime`. Cada amostra tem `metric_type`, `value`, `unit`, `collected_at`, `fresh`. Valor atual exige equipamento online, valor finito e idade de até três intervalos de recursos. Quando inválido, `value: null`, `fresh: false`, timestamp preservado. Não inventar valores para métricas ausentes.
+
+### 47.3 Interfaces
+
+`GET /monitoring/equipments/1/interfaces` retorna `equipment_id`, `equipment_status`, `as_of`, `pagination`, `items`. Item: `interface_id`, `name`, `comment`, `type`, `classification`, `alerts_enabled`, `operational_status`, `fresh`, `last_known` (`running`, `disabled`, `present`), `rx_bytes`, `tx_bytes`, `rx_errors`, `tx_errors`, `first_seen_at`, `last_seen_at`.
+
+Estado efetivo: `up`, `down`, `disabled`, `missing`, `unknown`. Dados atuais exigem equipamento online e inventário de até dois intervalos de interface; se ausente ou desatualizado, contadores não são apresentados como atuais. `last_known` distingue o último estado persistido do atual. Interfaces removidas continuam no inventário histórico conforme comportamento do coletor. As consultas de detalhe e inventário usam leituras separadas, portanto não garantem snapshot transacional único.
+
+## 48. Links WAN e WireGuard
+
+### 48.1 WAN
+
+`GET /monitoring/equipments/1/links` usa a estrutura paginada de interfaces, restringindo a `wan_primary` e `wan_secondary`. Adiciona:
+
+```json
+{
+  "path_verified": false,
+  "internet_status": "unknown",
+  "traffic": {
+    "download": {"value": 6671.13, "unit": "bps", "collected_at": "2026-12-07T01:56:02.109Z", "fresh": true},
+    "upload": {"value": 7532.62, "unit": "bps", "collected_at": "2026-12-07T01:56:02.109Z", "fresh": true}
+  },
+  "probe": {
+    "diagnostic_status": "online",
+    "collected_at": "2026-12-07T01:56:04.636Z",
+    "fresh": true,
+    "latency_avg_ms": 5.169,
+    "packet_loss_percent": 0,
+    "packets_sent": 6,
+    "packets_received": 6
+  }
+}
+```
+
+Exemplo parcial baseado na validação real (timestamps normalizados para Z). As taxas WAN correspondem às métricas `rx_rate`/`tx_rate` sem `peer_id` e precisam ter o timestamp da última leitura de contadores. A idade máxima das taxas é dois intervalos de interface. Sondagem exige interface operacional recente, idade de até dois intervalos de link, seis pacotes enviados, contagem recebida coerente com a perda (tolerância 0,01 ponto percentual) e métricas pertencentes à mesma observação. Perda total não reutiliza latência anterior; latência nula é válida nesse caso. `diagnostic_status` representa o resultado da última sondagem válida, não a disponibilidade comprovada do provedor. Tentativas inválidas não são todas persistidas, então uma sondagem recente pode não ser a última tentativa. Manter `path_verified=false`/`internet_status=unknown` até homologação multi-WAN. Não produzir SLA de ISP a partir deste diagnóstico.
+
+### 48.2 WireGuard
+
+`GET /monitoring/equipments/1/wireguard` retorna peers paginados. Campos: `peer_id`, `interface_id`, `interface_name`, `name`, `comment`, `allowed_addresses`, `endpoint_address`, `endpoint_port`, `current_endpoint_address`, `current_endpoint_port`, `persistent_keepalive_seconds`, `status`, `fresh`, `disabled`, `alerts_enabled`, `last_known`, `last_handshake_at`, `handshake_age_seconds`, `rx_bytes`, `tx_bytes`, `traffic`, `first_seen_at`, `last_seen_at`.
+
+`last_known` contém estado persistido, presença do peer/interface e timestamp do handshake. Validade atual depende de equipamento online, peer/interface presentes, idade do peer de até dois intervalos WG e idade da interface de até dois intervalos de interface. Estado administrativo desabilitado prevalece quando a observação é recente. `active`, `stale`, `never_connected`, `disabled` e `unknown` são estados do último inventário, não testes ponta a ponta. Idade do handshake é string em segundos referente à coleta; não representa cronômetro atualizado a cada requisição. Taxas `wireguard_rx_rate` e `wireguard_tx_rate` precisam corresponder à última observação do peer e são nulas quando inválidas/desabilitadas. RX/TX representam a perspectiva do roteador/peer monitorado, não necessariamente direção do tráfego percebida pelo usuário final.
+
+A validação real de 06/12 mostrou peer 1 (`peer1`, `wg-ubuntu`) ativo, handshake de 71 s, RX 49305600 bytes, TX 136734368 bytes, taxas 2879,29 e 6533,51 bps; ambas recentes. Nenhuma desconexão física foi provocada.
+
+## 49. Séries temporais e retenção
+
+`GET /monitoring/equipments/:id/metrics` aceita `metric`, `from`, `to` obrigatórios; `resolution` opcional (padrão `raw`); `interface_id` e `peer_id` conforme escopo. Uma consulta retorna uma série. Período semiaberto `[from,to)`, sem fim futuro, início anterior ao fim; datas UTC canônicas. Para agregados, ambos os limites devem estar alinhados à resolução UTC. Limite absoluto de 10000 pontos; se excedido, rejeitar em vez de truncar silenciosamente.
+
+| Resolução | Janela de retenção nominal | Período máximo por requisição |
+|---|---|---|
+| raw (0) | 7 dias | 24 horas |
+| 5m (300) | 90 dias | 7 dias |
+| 1h (3600) | 365 dias | 365 dias |
+
+Cortes reutilizam `calculateCutoffs` do serviço de retenção: bruto alinhado a 300 s, demais a 3600 s. As janelas não garantem existência de dados durante todo o período; respeitar datas de instalação, lacunas e backlog de retenção. Para o filtro de um ano, alinhar a janela ao corte efetivo, não assumir que qualquer intervalo móvel de 365 dias é aceito.
+
+| Escopo | Métricas permitidas e unidade |
+|---|---|
+| Equipamento (sem interface/peer) | `cpu_load`, `memory_usage`, `disk_usage` (percent); `memory_total`, `memory_free`, `memory_used`, `disk_total`, `disk_free`, `disk_used` (bytes); `uptime` (seconds) |
+| Interface (interface obrigatória, sem peer) | `rx_rate`, `tx_rate` (bps); `probe_latency_avg` (ms); `probe_packet_loss` (percent); `probe_packets_sent`, `probe_packets_received` (packets) |
+| Peer (interface e peer obrigatórios) | `wireguard_rx_bytes`, `wireguard_tx_bytes` (bytes); `wireguard_rx_rate`, `wireguard_tx_rate` (bps); `wireguard_handshake_age` (seconds) |
+
+O repository verifica existência e associação equipamento/interface/peer na mesma consulta. Resolução raw lê somente `monitoring_metrics`; 5m agrega amostras brutas e rollups de 300 s; 1h agrega brutas e rollups de 300/3600 s usando `UNION ALL` e `date_bin` UTC. Transferências da retenção são atômicas, removendo registros de origem e somando rollups na mesma transação, de modo que a consulta SQL única não duplique as mesmas observações durante transferência normal. A média é `SUM(value_sum)/SUM(sample_count)`, nunca média não ponderada de médias. Mínimo/máximo e timestamps extremos são preservados. Uma janela sem dados retorna `points: []`, `point_count: 0`; não preencher com zero.
+
+Exemplos de caminhos (percent-encoding de datas pelo cliente):
+
+```text
+/monitoring/equipments/1/metrics?metric=cpu_load&resolution=5m&from=2026-12-07T01:00:00Z&to=2026-12-07T02:00:00Z
+/monitoring/equipments/1/metrics?metric=rx_rate&interface_id=1&resolution=5m&from=2026-12-07T01:00:00Z&to=2026-12-07T02:00:00Z
+/monitoring/equipments/1/metrics?metric=wireguard_rx_rate&interface_id=8&peer_id=1&resolution=5m&from=2026-12-07T01:00:00Z&to=2026-12-07T02:00:00Z
+```
+
+Resposta inclui `equipment_id`, `interface_id`, `peer_id`, `metric`, `unit`, `scope`, `resolution`, `resolution_seconds`, `from`, `to`, `point_count`, `points`. Exemplo real da hora 22h–23h Brasília em 06/12 (um ponto horário):
+
+```json
+{
+  "timestamp": "2026-12-07T01:00:00.000Z",
+  "value": 5.05607476635514,
+  "min": 3,
+  "max": 18,
+  "sum": 541,
+  "sample_count": 107,
+  "first_sample_at": "2026-12-07T01:00:22.114Z",
+  "last_sample_at": "2026-12-07T01:59:57.539Z"
+}
+```
+
+Dados agregados: `value` é média por amostra, não média ponderada pelo tempo; para latência é média das sondagens (não ponderada por pacotes recebidos). Perda é média de porcentagens das sondagens; não afirmar SLA. `sum` de contadores acumulados/uptime não equivale a volume ou tempo total. Contadores históricos em DOUBLE PRECISION podem perder precisão para inteiros muito grandes. Os gráficos devem preservar lacunas e usar `min`/`max` quando pertinente. Histórico não é invalidado só por o equipamento estar offline agora.
+
+Validação PostgreSQL real: 107 pontos brutos, 12 de 5 min, 1 horário; média 541/107 = 5,056074766%. Consolidação isolada: amostra bruta 30, rollup de 5 min com soma 30/2 amostras, rollup horário com soma 50/2 amostras; resultado 5 amostras, soma 110, média 22, mínimo 10, máximo 30. Sem alteração de dados permanentes. HTTPS real confirmou os três escopos, incluindo 12 pontos WAN e 12 pontos WG.
+
+## 50. Histórico de incidentes
+
+`GET /monitoring/events` aceita filtros opcionais `equipment_id`, `interface_id` (exige equipamento), `status` (`all` padrão, `open`, `resolved`), `severity` (`info`, `warning`, `critical`), `event_type`, `from` e `to` (ambos juntos, intervalo máximo de 365 dias), `limit`, `offset`.
+
+Tipos permitidos: `equipment_unreachable`, `equipment_auth_error`, `equipment_tls_error`, `equipment_api_error`, `link_interface_down`, `link_internet_down`, `link_packet_loss`, `link_high_latency`. Não foram adicionados eventos de peers WG. Eventos de qualidade/Internet WAN continuam condicionados a `pathVerified=true` no serviço de incidentes.
+
+A consulta retorna incidentes que se sobrepõem ao intervalo: `started_at < to` e `resolved_at IS NULL OR resolved_at > from`. O estado aberto/resolvido refere-se à situação atual, não à situação em `to`. Resumo (`total`, `open`, `resolved`, `critical_open`) inclui todos os registros que atendem a todos os filtros, inclusive filtro de estado/severidade. Ausência de correspondência retorna 200 com lista vazia; não implica que equipamento/ interface solicitados existam.
+
+Campos de item: `event_id`, `equipment_id`, `interface_id`, `equipment_name`, `interface_name`, `event_type`, `severity`, `message`, `started_at`, `resolved_at`, `created_at`, `details`, `status`, `duration_seconds`. `details` é projetado por lista permitida de propriedades de abertura/recuperação, incluindo `observedStatus`, `interfaceName`, `classification`, `operationalStatus`, `internetStatus`, `pathVerified`, `packetLoss`, `latencyAvg`, `confirmedAt`, `confirmationThreshold`, `recoveryConfirmedAt`, `recoveryThreshold`, `source`. Omissão de campos não previstos é verificada; isso não é sanitização recursiva de valores arbitrários futuros.
+
+Duração de incidente resolvido = resolução menos início; aberto = `as_of` menos início, em segundos inteiros. Não é duração recortada ao filtro nem prova de indisponibilidade física contínua. Nomes atuais são obtidos por JOIN; `details.interfaceName` pode preservar nome de abertura. Não fechar incidentes artificialmente ao perder observabilidade ou desabilitar monitoramento.
+
+Validação real: 1 incidente resolvido e 0 em aberto; tipo não informado. Teste isolado: 2 incidentes sobrepostos ao período (1 aberto crítico e 1 resolvido), duração do resolvido 600 s, paginação de 1 item com `has_more=true`, filtros de interface/estado e exclusão de campo não autorizado confirmados. Um terceiro incidente anterior ao período ficou de fora.
+
+## 51. Configurações e auditoria
+
+### 51.1 GET de configuração
+
+`GET /monitoring/equipments/:id/settings` retorna `equipment_id`, `configured`, `enabled`, `rest_port`, `username`, os quatro intervalos, `has_password`, `updated_at`. Para equipamento existente sem configuração, retorna `configured=false`, `enabled=false`, porta 8443, usuário `mkmanager-monitor`, intervalos 30/30/30/60 s, `has_password=false`, `updated_at=null`. Inexistente retorna 404. Estado operacional é consultado no endpoint de detalhe, não neste contrato de configuração.
+
+### 51.2 PUT de configuração
+
+`PUT /monitoring/equipments/:id/settings`, JSON, exige os três campos `enabled` (boolean), `restPort` (inteiro 1..65535), `username` (texto não vazio, até 150 caracteres, sem dois-pontos; trim aplicado). `password` opcional, texto não vazio de até 256 caracteres, sem conversão automática de tipo. Omitir a propriedade para preservar a credencial; string vazia e null são inválidos. Primeiro cadastro habilitado exige credencial; desabilitado pode não ter senha. Gravação não testa credencial imediatamente no RouterOS. O repository restringe o host à rede 10.10.0.2–254. Os intervalos não são editáveis nesta versão. Corpo limitado a 4096 bytes; campos não autorizados rejeitados pelo service. Resposta pública equivalente à leitura de configuração, sem componentes criptográficos.
+
+```json
+{
+  "enabled": true,
+  "restPort": 8443,
+  "username": "mkmanager-monitor"
+}
+```
+
+Exemplo sem nova senha; não aplicar em produção sem intenção de alterar. A gravação utiliza os três componentes AES-256-GCM juntos, preservando-os quando não há nova senha. A atualização redefine status para unknown e limpa último check/sucesso/erro. Quando chamada com ator, limpa confirmações pendentes da máquina de estados e registra auditoria na mesma transação. Não resolve incidentes abertos automaticamente. Não há endpoint de remoção explícita de credencial.
+
+### 51.3 PATCH de interface
+
+`PATCH /monitoring/interfaces/:id` aceita um ou ambos os campos `classification` e `alerts_enabled` (boolean estrito). Classificações: `unclassified`, `wan_primary`, `wan_secondary`, `lan`, `vlan`, `wireguard`, `other`. Corpo vazio ou campos extras inválidos. Campos omitidos permanecem inalterados. A interface é identificada por ID global; inexistente retorna 404.
+
+```json
+{"classification":"wan_primary","alerts_enabled":true}
+```
+
+Resposta: `interface_id`, `equipment_id`, `name`, `classification`, `alerts_enabled`, `updated_at`. Mudanças limpam confirmações pendentes do escopo; estado confirmado e incidentes existentes são mantidos. Alertas do motor ainda estão limitados às regras implementadas (WAN); configurar alertas em LAN/WG não cria automaticamente novos tipos de incidente. Não há restrição de uma única WAN principal nesta versão.
+
+### 51.4 Auditoria e exclusão mútua
+
+Ações `monitoring.settings.update` (entidade equipment, ID do equipamento) e `monitoring.interface.update` (entidade monitoring_interface, ID da interface). Ator vem de `request.user.sub`, IP de `request.ip` conforme configuração atual de proxy; não assumir que seja o IP original externo, pois `trustProxy=false`. Detalhes de settings incluem `enabled`, `rest_port`, `credential_changed` (boolean), não a senha; detalhes de interface incluem `equipment_id` e valores antes/depois. Falha de auditoria desfaz a atualização (rollback).
+
+O lock global do monitor continua em 704006 e o de retenção em 704005. A chave individual de equipamento é o negativo de seu ID BIGINT positivo. `monitorEquipmentWithLock` usa `acquireMonitoringLock` generalizado, obtém sessão dedicada, recarrega configuração habilitada pelo ID, executa o ciclo e libera em finally. Se status unknown e last_check_at null, reinicia o agendamento daquele equipamento. Lock indisponível faz o Scheduler pular o ciclo. Perda detectada da conexão do lock encerra o processo do monitor. Na API, `pg_try_advisory_xact_lock` tenta a mesma chave dentro da transação; conflito retorna 409, sem aguardar indefinidamente. A ordem de bloqueio de linhas mantém settings antes de interface quando aplicável. O lock serializa as rotas novas com ciclos normais do Scheduler, não todas as operações possíveis no banco.
+
+Validação real isolada: configuração inicial, preservação byte a byte dos componentes criptográficos, atualização parcial de interface, conflito com segunda conexão, quatro registros de auditoria sem credenciais e rollback provocado por restrição temporária em audit_logs. Nenhum cadastro real foi alterado. Ainda não houve teste de gravação válida pelo HTTPS real: deliberadamente evitado para preservar o laboratório; as rotas de escrita foram testadas via HTTP simulado e os serviços de escrita via PostgreSQL real temporário.
+
+## 52. Implantação, testes e evidências
+
+| Marco | Testes aprovados | Novos testes |
+|---|---:|---:|
+| Motor inicial | 157 | — |
+| Endurecimento | 203 | 46 |
+| Overview/detalhe/interfaces | 212 | 9 |
+| WAN/WireGuard | 224 | 12 |
+| Séries temporais | 235 | 11 |
+| Incidentes | 244 | 9 |
+| Configurações/concorrência | 254 | 10 |
+
+Total do marco de endpoints: +51 testes. Total da sessão de 06/12: +97 testes (+61,8% em quantidade, não medida de cobertura de código). Última execução: 254 testes, 254 aprovados, 0 falhas/cancelados/ignorados/todo, 4986,402755 ms. A suíte não equivale a teste de carga nem homologação multi-WAN.
+
+Primeiro reinício da API (22:35:43 Brasília): systemd informou active após 47 ms e Nginx retornou 502. Às 22:36:10 `/health` retornou 200 e PostgreSQL conectado. Causa provável: requisição antes de Fastify iniciar a escuta; não foi medida a latência exata de prontidão. Para o primeiro lote, os três GETs retornaram 401 sem autenticação, 200 autenticados, paginação e IDs inválidos retornaram 400, logout 200 e token revogado 401. Recursos 10/10 recentes, 8 interfaces (4 up), CPU 5%, memória 63,73%, disco 80,88% no instante do teste.
+
+Durante o registro das últimas rotas, um script de substituição retornou `Estrutura inesperada. Arquivo preservado.`. A causa exata não foi estabelecida. Os 254 testes passaram e a conferência posterior por `app.hasRoute` confirmou explicitamente as dez rotas. Não foi necessário reaplicar o script.
+
+Implantação final em ordem: registrar/verificar rotas localmente com Fastify; reiniciar `mikrotik-monitor.service`, aguardar confirmação de lock exclusivo; reiniciar `mikrotik-api.service`, aguardar `/health` 200. O health retornou `{"status":"online","database":"connected","serverTime":"2026-12-07T02:37:58.522Z"}` (23:37:58 Brasília). API, monitor e timer de retenção retornaram active. Isso confirma prontidão do processo e acesso ao PostgreSQL; não comprova execução de novos lotes de retenção nem todos os ciclos do Scheduler após esse reinício.
+
+Validação HTTPS consolidada (TLS verificado normalmente, sem `-k`):
+
+- 10/10 rotas retornaram 401 sem autenticação, inclusive PUT e PATCH.
+- Login real retornou 200; oito GETs retornaram 200.
+- Verificação recursiva das chaves de resposta não encontrou os campos proibidos testados de senha/criptografia/WG privada ou pré-compartilhada.
+- CPU: raw 107 pontos, 5m 12 pontos, 1h 1 ponto.
+- WAN interface 1 e WG interface 8/peer 1: 12 pontos em 5m cada.
+- Configuração: configured=true, enabled=true, has_password=true.
+- PUT inválido, PATCH inválido, limit=101 e severity inválida retornaram 400.
+- Logout 200, token revogado rejeitado com 401.
+
+Os scripts de validação usaram senha digitada com getpass, token somente em memória e encerramento de sessão em finally; não incluíram credenciais nas saídas compartilhadas. A validação de gravações legítimas foi feita com tabelas temporárias, encerrando a conexão ao final. O acesso direto do Desktop aos novos endpoints ainda não foi implementado/testado.
+
+### 52.1 Procedimento operacional para futuras alterações
+
+```bash
+cd /opt/mikrotik-manager/api
+set -o pipefail
+node --check src/app.js && npm test | tail -n 15
+```
+
+Quando houver alterações apenas na API, reiniciar somente a API após testes aprovados. Quando mudanças envolvem o protocolo de lock compartilhado, carregar primeiro o monitor e confirmar inicialização, depois a API. Para consultar readiness após reiniciar a API, fazer tentativas limitadas em vez de interpretar um 502 imediatamente como falha permanente:
+
+```bash
+for i in $(seq 1 20); do
+    if curl -fsS --max-time 3 https://162.35.42.197/health; then
+        echo
+        break
+    fi
+    sleep 1
+done
+systemctl is-active mikrotik-api.service mikrotik-monitor.service mikrotik-retention.timer
+```
+
+Se não responder, investigar journal e status, sem desabilitar TLS. O loop acima é diagnóstico manual; automações de implantação devem falhar explicitamente se esgotarem as tentativas. Não executar reinício só por fazer commit/push.
+
+## 53. Versionamento e marco de encerramento
+
+O marco de endpoints está pronto para versionamento com os limites de validação explicitados. Consultar `git status`, branch `main`, diff e arquivos preparados. A restauração do caminho de equipmentRoutes já pode estar staged pelo git mv. Preparar os arquivos de código/testes da sessão e este README; não usar `git add -A` indiscriminadamente nem publicar segredos/dados/PKI/dumps. Conferir `git diff --cached --check` e a lista dos arquivos. Mensagem proposta:
+
+```text
+feat(monitoring): implementa endpoints REST de monitoramento
+
+Implementa dez rotas autenticadas de inventário, estado atual, WAN, WireGuard, histórico, incidentes e configuração.
+Valida filtros, paginação, escopos BIGINT e atualidade das observações.
+Consolida séries temporais brutas e rollups com média ponderada por amostras.
+Adiciona atualização auditada de configurações e classificação de interfaces sem exposição de credenciais.
+Protege ciclos do Scheduler e alterações de configuração com advisory locks por equipamento.
+Restaura o caminho das rotas de equipamentos e adiciona 51 testes automatizados.
+Documenta validações PostgreSQL e HTTPS, total de 254 testes aprovados e roadmap do Desktop.
+```
+
+Publicar com `git push origin main`, sem force. Hash novo ainda não conhecido; confirmar publicação consultando o GitHub na próxima sessão. O README deve permanecer com o nome `readme.md` no repositório. Esta atualização não requer reiniciar os serviços.
+
+## 54. Roadmap atualizado e integração Desktop
+
+- [x] Base desktop, CRUD centralizado, login, WinBox e conexões locais.
+- [x] API centralizada, HTTPS, PostgreSQL e migrations 001–007.
+- [x] Motor de coleta, eventos de equipamentos/WAN, retenção e WireGuard.
+- [x] Primeiro marco de endurecimento publicado (`097aac0`).
+- [x] Dez endpoints REST implementados; 8 GETs validados via HTTPS, 2 escritas validadas nos cenários descritos.
+- [x] Auditoria transacional de configuração e classificação; lock cooperativo por equipamento.
+- [ ] Publicar o marco de endpoints e confirmar hash no GitHub.
+- [ ] Integrar cliente de monitoramento no Main Process do Electron, IPC e preload com operações explícitas e validação.
+- [ ] Desenvolver a página Monitoramento (primeiro inventário e estado atual, depois detalhe com recursos, WAN/WG, histórico e incidentes, configuração).
+- [ ] Dashboard geral após a página de monitoramento; alertas/notificações Telegram e eventos WG.
+- [ ] Homologação multi-WAN, metodologia de SLA, escalabilidade, backup/restauração e segurança operacional.
+
+Na próxima sessão, consultar os dois repositórios antes de editar: API `gabrielconstantinogh-eng/mikrotik-manager-api`, branch main, e Desktop `gabrielconstantinogh-eng/mikrotik-manager`, verificando branch e HEAD efetivos. Preservar a interface escura, Poppins, sidebar fixa e componentização já adotadas. Reutilizar cliente HTTPS e gerenciamento de tokens existentes no Main Process; não enviar tokens ou senhas ao renderer, não expor IPC arbitrário que aceite qualquer URL/SQL. Os formulários devem omitir `password` quando vazia, nunca preencher com senha existente; manter os nomes de campos do contrato (GET `rest_port`, PUT `restPort`). Tratar 409 como conflito transitório com nova tentativa controlada; não repetir escritas infinitamente. Diferenciar offline de desconhecido/desabilitado/não configurado e valor zero de `null`. IDs e contadores acumulados devem permanecer strings. Apresentar sondagem como diagnóstico sem afirmar disponibilidade do ISP. Exibir timestamp/validade de dados e lacunas nos gráficos. Os exemplos conceituais de telas nas conversas não são interface implementada.
+
+## 55. Limitações e pendências técnicas atualizadas
+
+- Concorrência: locks individuais protegem somente operações cooperativas (ciclos normais do Scheduler e novas rotas de configuração). O CRUD antigo de host/equipamento e chamadas avulsas aos coletores/saveSettings sem ator não participam necessariamente do lock. Não há fencing contra perda silenciosa da sessão; avaliar também cache de taxas WAN e amostras de configuração anterior ao editar credenciais/host. Limpar confirmação pendente não invalida todo inventário ou histórico antigo. A leitura de configuração não tem revisão/ETag; alterações concorrentes podem sobrescrever formulários antigos. Não afirmar consistência universal.
+- Pool: máximo existente 10; lock global e até 3 locks de equipamento ocupam conexões dedicadas durante ciclos normais, além das consultas e retenção. Avaliar latência, filas, starvation, limites de CPU/RAM, timeout SQL e carga concorrente. Sem teste de grande escala. Consultas de histórico anual podem agregar muitos dados; índices/planos devem ser avaliados. Distinção de erros PostgreSQL versus RouterOS continua pendente.
+- Validação: escrita válida via HTTPS no ambiente real não executada; testes em tabelas temporárias não reproduzem todos os triggers/FKs da produção (LIKE INCLUDING ALL não copia todas essas estruturas). Testar ambiente de homologação autorizado, incluindo 409 real via HTTP e falhas/recuperações, quando disponível. Script de registro com falha anterior confirmado por inspeção de rotas, mas causa não identificada.
+- API: proteção autenticada compartilhada, sem autorização por tenant. Avaliar rate limits de leitura, schemas de resposta/projeção explícita adicionais, rejeição de parâmetros extras (configuração padrão AJV pode removê-los em vez de rejeitar), proteção de logs e limites de consultas. As rotas de escrita de configuração validam tipos no service. O resumo de eventos é condicionado a todos os filtros. O campo `updated_at` de settings muda também com o monitor; não tratá-lo como data exclusiva de mudança administrativa.
+- Semântica temporal: estados atuais dependem de frescor; não extrapolar diagnóstico antigo. Snapshot único não garantido entre leituras separadas. Peer ativo não garante alcance ponta a ponta; semântica do handshake zero/nunca conectado continua a confirmar. Sondagens inválidas não são todas armazenadas, e taxas podem retornar null enquanto novas amostras são calculadas. Eventos abertos podem permanecer após desativação/reclassificação; não inferir recuperação. Definir política explícita de supressão/encerramento administrativo no futuro.
+- Histórico/SLA: ausência de amostras não é zero nem disponibilidade comprovada. Média de latência por sondagem, não por pacote; contadores acumulados não devem ser somados como volume. Para SLA, tratar lacunas, períodos não observados, sobreposição de incidentes e caminho efetivamente verificado. Não realizar alterações de roteamento/cabos no laboratório residencial para antecipar homologação multi-WAN.
+- Infraestrutura: confirmar execução real da retenção, backlog, autovacuum e capacidade de disco; testar backup/restauração PostgreSQL e CA, renovar certificados, revisar isolamento de peers e firewall, limpeza de arquivos PKI temporários, permissões RouterOS e validação central de ping. Git não é backup do banco. O 502 transitório observado no primeiro restart pode ser tratado futuramente com readiness explícita.
+
+## 56. Fontes e limites da Parte IV
+
+Base: README publicado no commit `097aac0d7cef652574ff92a24780fe86c2adf5e4`, blob `6932230f9de515268f8f4565b8027e351cad0ba2`, conferido por hash Git da cópia local. Consultados no GitHub `src/app.js`, rotas de autenticação/equipamentos, migrations 001/003/004/005/006/007, repositories, coletores, serviços de eventos, retenção, frescor, lock e Scheduler relevantes. A implementação dos novos módulos locais foi reconstruída a partir do código fornecido durante a conversa e das saídas de validação enviadas pelo usuário; ainda não houve inspeção direta da versão nova no GitHub nem execução independente pelo assistente. Partes I–III preservadas como histórico (cabeçalho atualizado). Os resultados reais são os reportados, e exemplos JSON são contratos ou trechos de respostas devidamente identificados, não chamadas adicionais. Nenhuma senha, token, chave privada ou dump foi acrescentado.
+

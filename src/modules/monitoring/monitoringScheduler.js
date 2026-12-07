@@ -32,6 +32,14 @@ const {
     isFreshObservation
 } = require('./observationFreshness');
 
+const {
+    acquireMonitoringLock
+} = require('./monitoringLockService');
+
+const {
+    equipmentLockKey
+} = require('./monitoringConfigGuard');
+
 const TICK_INTERVAL_MS = 5000;
 const MAX_CONCURRENT_EQUIPMENTS = 3;
 
@@ -39,6 +47,7 @@ class MonitoringScheduler {
     constructor(dependencies = {}) {
         this.dependencies = {
             pool,
+            acquireMonitoringLock,
             listEnabledEquipments,
             collectResources,
             collectInterfaces,
@@ -629,6 +638,56 @@ class MonitoringScheduler {
         }
     }
 
+    async monitorEquipmentWithLock(equipment) {
+        const id = String(equipment.equipment_id);
+
+        const lock =
+            await this.dependencies.acquireMonitoringLock(
+                this.dependencies.pool,
+
+                () => {
+                    this.logError(
+                        'Lock de equipamento perdido.'
+                    );
+
+                    process.exit(1);
+                },
+
+                equipmentLockKey(id)
+            );
+
+        if (!lock) {
+            return;
+        }
+
+        try {
+            if (!this.running) {
+                return;
+            }
+
+            const rows =
+                await this.dependencies.listEnabledEquipments(id);
+
+            const current = rows[0];
+
+            if (!current || !this.running) {
+                return;
+            }
+
+            if (
+                current.status === 'unknown' &&
+                current.last_check_at === null
+            ) {
+                this.schedules.delete(id);
+            }
+
+            await this.monitorEquipment(current);
+
+        } finally {
+            await lock.release();
+        }
+    }
+
     async tick() {
         const equipments = await this.dependencies.listEnabledEquipments();
 
@@ -654,7 +713,7 @@ class MonitoringScheduler {
                 const equipment = equipments[nextIndex++];
 
                 try {
-                    await this.monitorEquipment(equipment);
+                    await this.monitorEquipmentWithLock(equipment);
 
                 } catch (error) {
                     this.logError(

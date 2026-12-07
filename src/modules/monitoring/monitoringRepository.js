@@ -8,6 +8,11 @@ const {
 
 const net = require('node:net');
 
+const {
+    lockConfigWrite,
+    registerMonitoringAudit
+} = require('./monitoringConfigGuard');
+
 function validateEquipmentId(id) {
     const value = String(id);
 
@@ -35,7 +40,8 @@ async function saveSettings(
     data,
     {
         database = pool,
-        encrypt = encryptPassword
+        encrypt = encryptPassword,
+        actor = null
     } = {}
 ) {
     const id = validateEquipmentId(equipmentId);
@@ -97,6 +103,10 @@ async function saveSettings(
     try {
         await client.query('BEGIN');
 
+        if (actor) {
+            await lockConfigWrite(client, id);
+        }
+
         const equipmentResult = await client.query(
             `SELECT id, host
              FROM equipments
@@ -108,12 +118,18 @@ async function saveSettings(
         const equipment = equipmentResult.rows[0];
 
         if (!equipment) {
-            throw new Error('Equipamento não encontrado.');
+            throw Object.assign(
+                new Error('Equipamento não encontrado.'),
+                { code: 'MONITOR_CONFIG_NOT_FOUND' }
+            );
         }
 
         if (!validateHost(equipment.host)) {
-            throw new Error(
-                'Equipamento fora da rede de monitoramento.'
+            throw Object.assign(
+                new Error(
+                    'Equipamento fora da rede de monitoramento.'
+                ),
+                { code: 'INVALID_MONITOR_CONFIG' }
             );
         }
 
@@ -145,8 +161,11 @@ async function saveSettings(
             enabled &&
             !credential.ciphertext
         ) {
-            throw new Error(
-                'Informe a senha de monitoramento.'
+            throw Object.assign(
+                new Error(
+                    'Informe a senha de monitoramento.'
+                ),
+                { code: 'INVALID_MONITOR_CONFIG' }
             );
         }
 
@@ -206,6 +225,34 @@ async function saveSettings(
             ]
         );
 
+        if (actor) {
+            // Uma nova configuração não deve herdar
+            // confirmações pendentes da configuração anterior.
+
+            await client.query(`
+                UPDATE monitoring_event_state
+                SET
+                    pending_state = NULL,
+                    pending_since = NULL,
+                    consecutive_count = 0
+                WHERE equipment_id = $1
+            `, [id]);
+
+            await registerMonitoringAudit(
+                client,
+                actor,
+                'monitoring.settings.update',
+                'equipment',
+                id,
+                {
+                    enabled,
+                    rest_port: restPort,
+                    credential_changed:
+                        encrypted !== null
+                }
+            );
+        }
+
         await client.query('COMMIT');
 
         return result.rows[0];
@@ -246,7 +293,7 @@ async function getSettings(equipmentId) {
     return result.rows[0] ?? null;
 }
 
-async function listEnabledEquipments() {
+async function listEnabledEquipments(equipmentId = null) {
     const result = await pool.query(
         `SELECT
             e.id AS equipment_id,
@@ -255,6 +302,7 @@ async function listEnabledEquipments() {
             m.rest_port,
             m.username,
             m.status,
+            m.last_check_at,
             m.resource_interval_seconds,
             m.interface_interval_seconds,
             m.link_interval_seconds,
@@ -263,7 +311,12 @@ async function listEnabledEquipments() {
          JOIN equipments e
             ON e.id = m.equipment_id
          WHERE m.enabled = TRUE
-         ORDER BY e.id`
+           AND (
+               $1::BIGINT IS NULL
+               OR e.id = $1::BIGINT
+           )
+         ORDER BY e.id`,
+        [equipmentId]
     );
 
     return result.rows;
