@@ -3,7 +3,7 @@
 > Documentação operacional da preparação da VPS, instalação e publicação da API, banco de dados, HTTPS e renovação automática de certificados.
 >
 > **Implantação inicial:** 29/11/2026  
-> **Última atualização:** 07/12/2026 — módulo Minha VPS, homologação e testes (UTC−3)  
+> **Última atualização:** 07/12/2026 — homologação da otimização PostgreSQL, Fase 1 (UTC−3)  
 > **Servidor:** Ubuntu 24.04  
 > **IP público:** `162.35.42.197`  
 > **Diretório da API:** `/opt/mikrotik-manager/api`  
@@ -2526,3 +2526,117 @@ em relação ao ambiente anterior.
 
 O [procedimento de homologação](docs/database-optimization.md) detalha
 backup, implantação, validação e recuperação.
+
+## 82. Homologação na VPS de laboratório — 07/12/2026
+
+### 82.1 Versão, backup e implantação
+
+A implementação do commit `3e5a2c15f6fd91d715d11ee1c9ac7376fe54acbe` foi
+publicada na branch `feature/database-optimization`. A VPS de laboratório
+dispunha de cerca de 30 GiB livres no filesystem raiz. Os serviços API e
+monitoramento e o timer de retenção foram interrompidos durante a implantação.
+As sete migrations anteriores estavam registradas.
+
+O dump custom PostgreSQL anterior à 008 foi salvo em diretório protegido
+de root, com permissões 600, tamanho apresentado de 732 KiB. A listagem
+do arquivo e a restauração em banco descartável foram concluídas sem erro;
+o banco temporário foi removido. Conservar o backup de pré-migration para
+eventual recuperação. Não publicar dumps ou segredos no Git.
+
+A primeira tentativa foi interrompida antes da DDL com EACCES ao executar
+`scripts/monitoring-capacity-report.js` como mikrotik-api. A causa provável
+foi a aplicação de umask 077 durante a troca de branch por root, tornando
+os arquivos novos/modificados inacessíveis à conta de serviço. A correção
+atribuiu grupo mikrotik-api aos arquivos alterados em src, scripts e
+migrations, concedeu leitura ao grupo e leitura/travessia aos diretórios
+ancestrais relevantes, e confirmou a leitura usando a conta de serviço.
+O .env e o backup não tiveram suas permissões alteradas. Em novas
+implantações, limitar o umask restritivo à criação dos backups e relatórios,
+não ao checkout do código; verificar o acesso da conta de serviço antes
+da interrupção.
+
+### 82.2 Migration e regressão
+
+| Indicador | Resultado observado |
+|---|---:|
+| Métricas brutas antes | 87.209 |
+| Métricas brutas imediatamente depois | 87.209 |
+| Duração da chamada psql | 0,592 s |
+| Indicadores inseridos no estado atual | 6 |
+| Migrations registradas após COMMIT | 8 |
+| Índices de monitoring_metrics após DDL | 3 |
+| Testes na VPS | 268 (267 aprovados, 1 ignorado, 0 falhas) |
+
+A migration executou ALTER TABLE, CREATE TABLE, backfill, CREATE INDEX,
+remoção dos três índices antigos, registro da versão e COMMIT. O teste
+ignorado exigia MONITORING_TEST_DATABASE_URL apontando para banco
+descartável; não foi executado contra o banco real. O Codex reportou
+268 aprovações incluindo integração PostgreSQL 16 em seu ambiente de
+teste. A suíte na VPS foi repetida após a migration, com o mesmo resultado.
+
+O estado inicial migrado para o equipamento de laboratório continha RAM
+total de 64 MiB, disponível de 26.365.952 bytes, usada de 40.742.912 bytes,
+disco total de 16 MiB, livre de 3 MiB e usado de 13 MiB. Os seis timestamps
+eram 2026-12-07T21:15:15.153Z.
+
+### 82.3 Economia de armazenamento medida
+
+Relatórios de capacidade antes da DDL e depois da reativação da coleta,
+mas antes da execução manual da nova retenção:
+
+| Componente | Antes | Depois | Variação |
+|---|---:|---:|---:|
+| Banco completo | 31,76 MiB | 25,79 MiB | -5,97 MiB (-18,8%) |
+| Dados de monitoring_metrics | 7,59 MiB | 7,63 MiB | +0,04 MiB |
+| Índices de monitoring_metrics | 15,20 MiB | 9,12 MiB | -6,08 MiB (-40,0%) |
+
+Os relatórios foram coletados em instantes diferentes; a coleta já
+havia sido reativada na segunda medição. São valores arredondados,
+não um benchmark isolado de cada índice. Imediatamente após a DDL, a
+PK tinha 1.928 KiB, o índice de retenção 1.000 KiB e o novo índice
+composto 6.288 KiB. O pico temporário de espaço durante a DDL não foi
+medido. A economia observada não é garantia de redução idêntica em
+outras distribuições de métricas.
+
+### 82.4 Reativação e validação operacional
+
+API e Monitoring Engine iniciados às 21:18:53 UTC. O primeiro health
+retornou 502 durante a inicialização; o retry às 21:18:54 UTC confirmou
+online e database connected. O monitor adquiriu seu lock exclusivo e
+manteve concorrência máxima de três equipamentos.
+
+Logs das 21:42–21:44 UTC demonstraram ciclos reais com quatro métricas
+de recursos, oito interfaces descobertas (quatro running), uma WAN com
+duas métricas de tráfego e quatro de sondagem, um peer ativo com três
+métricas WireGuard. Recursos foram coletados em intervalos observados
+de 33–34 s; a configuração legada de 30 s não foi substituída pelo novo
+default de 60 s. O desenvolvedor confirmou que o monitoramento no
+Electron continuava funcionando. A tela Minha VPS exibiu 25,79 MiB
+de banco, CPU 8% e RAM 31% às 18:46 locais. A coleta sob demanda dessa
+tela não foi modificada pela otimização.
+
+### 82.5 Retenção e critérios de encerramento da fase
+
+O serviço de retenção foi executado manualmente às 21:44:54 UTC, com
+conclusão às 21:44:55 UTC em 17 ms de rotina, zero linhas processadas
+em todos os estágios e saída bem-sucedida. O timer foi reativado. A
+listagem capturada imediatamente após sua partida ainda mostrava NEXT
+indefinido e novo início do serviço, compatível com disparo imediato;
+confirmar estado de espera e próximo horário após o término.
+
+A migration e a coleta real estão homologadas no laboratório. A rotina
+de retenção iniciou e terminou sem erro, mas esta execução não comprovou
+a consolidação efetiva de amostras vencidas na VPS. Acompanhar o primeiro
+ciclo com dados elegíveis e o atraso em relação aos cortes 2/30/365 dias.
+Não executar nova migration, apagar dados ou forçar VACUUM FULL para
+produzir um resultado artificial.
+
+A Fase 1 está apta à integração após confirmação do timer. Permanecem
+pendentes a medição de rollups reais, carga sustentada, pico de WAL,
+autovacuum, otimização do Scheduler e simulação de 100 equipamentos com
+múltiplas WANs e peers. A infraestrutura econômica por cliente continua
+uma meta de engenharia, não uma capacidade comercial já homologada.
+
+Fonte: saídas de terminal e confirmação da interface fornecidas pelo
+desenvolvedor em 07/12/2026; revisão dos arquivos do commit pelo assistente,
+sem acesso SSH ou execução independente de testes na VPS.
