@@ -40,7 +40,10 @@ const {
     equipmentLockKey
 } = require('../configuration/monitoringConfigGuard');
 
-const TICK_INTERVAL_MS = 5000;
+const { probeAvailability } = require('./availabilityProbe');
+
+const TICK_INTERVAL_MS = 2000;
+const AVAILABILITY_INTERVAL_MS = 10000;
 const MAX_CONCURRENT_EQUIPMENTS = 3;
 
 class MonitoringScheduler {
@@ -49,6 +52,7 @@ class MonitoringScheduler {
             pool,
             acquireMonitoringLock,
             listEnabledEquipments,
+            probeAvailability,
             collectResources,
             collectInterfaces,
             collectLinks,
@@ -63,6 +67,8 @@ class MonitoringScheduler {
         this.currentTick = null;
 
         this.schedules = new Map();
+        this.inFlight = new Map();
+        this.lastDispatch = new Map();
     }
 
     log(message) {
@@ -327,6 +333,7 @@ class MonitoringScheduler {
 
         if (!this.schedules.has(id)) {
             this.schedules.set(id, {
+                availability: 0,
                 resources: 0,
                 interfaces: 0,
                 links: 0,
@@ -349,6 +356,8 @@ class MonitoringScheduler {
         const interfaceInterval =
             equipment.interface_interval_seconds * 1000;
 
+        const availabilityDue = now - schedule.availability >= AVAILABILITY_INTERVAL_MS;
+
         const resourceDue =
             now - schedule.resources >= resourceInterval;
 
@@ -366,6 +375,7 @@ class MonitoringScheduler {
         const wireguardDue = now - schedule.wireguard >= wireguardInterval;
 
             if (
+                !availabilityDue &&
                 !resourceDue &&
                 !interfaceDue &&
                 !linksDue &&
@@ -377,6 +387,25 @@ class MonitoringScheduler {
         let failure = null;
         let successful = false;
         let statusPersisted = true;
+
+        // Se recursos ou interfaces já estão previstos, a observação REST
+        // dessas coletas substitui a consulta de identidade.
+        // Quando não estão, verificar disponibilidade antes de WAN/WG.
+        if (availabilityDue && !resourceDue && !interfaceDue && this.running) {
+            try {
+                const observation = await this.dependencies.probeAvailability(id);
+                if (!observation) return;
+                failure = observation.error;
+                successful = !failure;
+            } catch (error) {
+                // Erros locais (credenciais, banco, configuração) não
+                // são evidência de indisponibilidade do roteador.
+                this.logError(`${equipment.name} | Disponibilidade: ${error.code ?? 'INTERNAL_ERROR'}`);
+                return;
+            } finally {
+                schedule.availability = Date.now();
+            }
+        }
 
         if (resourceDue && this.running) {
             try {
@@ -444,10 +473,11 @@ class MonitoringScheduler {
             }
         }
         
-        // Processa somente observações produzidas
-        // pelas coletas de recursos e interfaces
+        // Uma observação por passagem: identidade ou coletores REST.
+        // Não duplicar confirmações de incidentes com a mesma coleta.
 
         if (failure || successful) {
+            schedule.availability = Date.now();
             const status = failure
                 ? this.classifyError(failure)
                 : 'online';
@@ -688,53 +718,54 @@ class MonitoringScheduler {
         }
     }
 
+    hasDueWork(equipment, now = Date.now()) {
+        const schedule = this.getSchedule(equipment.equipment_id);
+        return (
+            (equipment.status === 'unknown' && equipment.last_check_at === null) ||
+            now - schedule.availability >= AVAILABILITY_INTERVAL_MS ||
+            now - schedule.resources >= Number(equipment.resource_interval_seconds) * 1000 ||
+            now - schedule.interfaces >= Number(equipment.interface_interval_seconds) * 1000 ||
+            now - schedule.links >= Number(equipment.link_interval_seconds) * 1000 ||
+            now - schedule.wireguard >= Number(equipment.wireguard_interval_seconds) * 1000
+        );
+    }
+
     async tick() {
         const equipments = await this.dependencies.listEnabledEquipments();
+        if (!this.running) return;
 
-        const activeIds = new Set(
-            equipments.map(
-                item => String(item.equipment_id)
-            )
-        );
-
+        const activeIds = new Set(equipments.map(item => String(item.equipment_id)));
         for (const id of this.schedules.keys()) {
-            if (!activeIds.has(id)) {
+            if (!activeIds.has(id) && !this.inFlight.has(id)) {
                 this.schedules.delete(id);
+                this.lastDispatch.delete(id);
             }
         }
 
-        let nextIndex = 0;
-
-        const worker = async () => {
-            while (
-                this.running &&
-                nextIndex < equipments.length
-            ) {
-                const equipment = equipments[nextIndex++];
-
-                try {
-                    await this.monitorEquipmentWithLock(equipment);
-
-                } catch (error) {
-                    this.logError(
-                        `${equipment.name} | Scheduler: ` +
-                        `${error.code ?? 'INTERNAL_ERROR'}`
-                    );
-                }
-            }
-        };
-
-        const workerCount = Math.min(
-            MAX_CONCURRENT_EQUIPMENTS,
-            equipments.length
+        const now = Date.now();
+        const candidates = equipments.filter(item => {
+            const id = String(item.equipment_id);
+            return !this.inFlight.has(id) && this.hasDueWork(item, now);
+        }).sort((a, b) =>
+            (this.lastDispatch.get(String(a.equipment_id)) ?? 0) -
+            (this.lastDispatch.get(String(b.equipment_id)) ?? 0)
         );
 
-        await Promise.all(
-            Array.from(
-                { length: workerCount },
-                () => worker()
-            )
-        );
+        // A fila é reavaliada sem aguardar os equipamentos lentos.
+        // Ainda existe exclusividade por equipamento e limite global
+        // de três, para não saturar as dez conexões do pool.
+        for (const equipment of candidates) {
+            if (!this.running || this.inFlight.size >= MAX_CONCURRENT_EQUIPMENTS) break;
+            const id = String(equipment.equipment_id);
+            this.lastDispatch.set(id, now);
+            const work = Promise.resolve()
+                .then(() => this.monitorEquipmentWithLock(equipment))
+                .catch(error => this.logError(
+                    `${equipment.name} | Scheduler: ${error.code ?? 'INTERNAL_ERROR'}`
+                ))
+                .finally(() => this.inFlight.delete(id));
+            this.inFlight.set(id, work);
+        }
     }
 
     async runTick() {
@@ -773,6 +804,7 @@ class MonitoringScheduler {
         this.running = true;
 
         this.log('Monitoring Scheduler iniciado.');
+        this.log('Disponibilidade: alvo de 10s; despacho a cada 2s.');
 
         this.log(
             `Concorrência máxima: ` +
@@ -794,6 +826,7 @@ class MonitoringScheduler {
             await this.currentTick.catch(() => {});
         }
 
+        await Promise.allSettled([...this.inFlight.values()]);
         this.log('Monitoring Scheduler encerrado.');
     }
 }
