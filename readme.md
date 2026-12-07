@@ -2794,3 +2794,39 @@ múltiplas WANs e peers.
 
 Fonte: logs, resultado de npm test e confirmação visual fornecidos
 pelo desenvolvedor; não houve acesso SSH independente do assistente.
+
+## 89. Terceiro reboot — validação visual lado a lado
+
+Em 07/12/2026, com a revisão f021f33 (somente documentação em relação
+à revisão cd754bf), a suíte foi repetida na VPS: 280 testes, 279 aprovados,
+zero falhas e um ignorado conforme previsto, duração de 5,991601284 s.
+O desenvolvedor reiniciou o MikroTik pelo WinBox, mantendo o journal
+e o Electron lado a lado, e relatou diferença visual de cerca de 1 s
+entre o log e a atualização do estado offline e dos recursos. Trata-se
+de estimativa observacional, não cronometragem instrumentada nem SLA.
+
+| Evento | Horário UTC |
+|---|---|
+| Online -> offline | 22:42:28.211 |
+| Coleta de recursos | 22:42:48.032 |
+| Inventário de interfaces | 22:42:48.304 |
+| Offline -> online | 22:42:48.316 |
+| Retomada da WAN | 22:43:01.377 |
+| Retomada WireGuard, um peer ativo | 22:43:04.431 |
+
+A coleta de recursos precedeu a publicação do estado online em 284 ms,
+sem necessidade de antecipação adicional. O intervalo entre os estados
+observados foi 20,105 s; não equivale à duração física do reboot. Não
+consta abertura de incidente no trecho, comportamento compatível com
+a exigência de duas falhas consecutivas. A WAN retornou com quatro
+métricas de sondagem e zero de tráfego nesta primeira coleta; WireGuard
+retornou com uma métrica. Não se infere deste trecho que todas as séries
+de taxas tenham voltado a ser preenchidas. A retomada da coleta WireGuard,
+pendente na evidência da seção 88, foi observada neste ensaio.
+
+A homologação funcional permanece aprovada para o laboratório, sem
+necessidade de repetir reboot ou alterar a frequência de coleta agora.
+O próximo marco permanece o simulador isolado e o benchmark de capacidade.
+A latência sob carga e a capacidade para 100 equipamentos não estão
+comprovadas. Evidências fornecidas pelo desenvolvedor; não houve execução
+independente na VPS pelo assistente.
