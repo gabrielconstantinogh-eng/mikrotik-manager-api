@@ -3,7 +3,7 @@
 > Documentação operacional da preparação da VPS, instalação e publicação da API, banco de dados, HTTPS e renovação automática de certificados.
 >
 > **Implantação inicial:** 29/11/2026  
-> **Última atualização:** 07/12/2026 — homologação da otimização PostgreSQL, Fase 1 (UTC−3)  
+> **Última atualização:** 07/12/2026 — homologação da disponibilidade e sincronização (UTC−3)  
 > **Servidor:** Ubuntu 24.04  
 > **IP público:** `162.35.42.197`  
 > **Diretório da API:** `/opt/mikrotik-manager/api`  
@@ -2741,3 +2741,56 @@ ausência de duplicação e persistência ignorada. A suíte desta revisão e
 novo reboot controlado ainda devem ser homologados. Em paralelo o
 Desktop passa a consultar as telas de estado a cada 5 s, sem provocar
 coletas no RouterOS. O uptime permanece um valor observado, não estimado.
+
+## 88. Homologação da recuperação antecipada e sincronização Desktop
+
+A revisão cd754bf5747b4d6f585c13b5bbd9ee5903f32d85 foi homologada na VPS
+de laboratório em 07/12/2026. A suíte executada pelo desenvolvedor reportou
+280 testes, 279 aprovados, zero falhas, zero cancelados e um ignorado
+(integração PostgreSQL descartável), em 6,699729694 s.
+
+| Evento do segundo reboot | Horário UTC |
+|---|---|
+| Estado online -> offline | 22:33:07.750 |
+| Timeout de recursos | 22:33:19.738 |
+| Incidente equipment_unreachable aberto (ID 5) | 22:33:19.765 |
+| Estado offline -> online | 22:33:32.197 |
+| Agendamento antecipado de recursos | 22:33:32.197 |
+| Nova coleta de quatro métricas de recursos | 22:33:33.957 |
+| Incidente encerrado (duração registrada: 24 s) | 22:33:33.969 |
+| WireGuard ignorado por interface_inventory_stale | 22:33:34.258 |
+| Inventário de interfaces atualizado | 22:33:50.016 |
+| Sondagem WAN retomada | 22:33:54.556 |
+
+O intervalo entre o log de recuperação e o log da nova amostra de
+recursos caiu de 18,387 s no primeiro reboot para 1,760 s no segundo,
+redução observada de 16,627 s (90,4%, razão aproximada de 10,45).
+São dois ensaios individuais, não benchmark estatístico nem garantia
+de latência. Não foram medidos o instante exato da perda/retorno REST
+nem o atraso visual em segundos. A duração do incidente reflete as
+observações usadas pelo mecanismo de confirmação, não o tempo físico
+exato de reboot.
+
+O bloqueio WireGuard por inventário antigo preservou a regra de
+atualidade. O trecho termina após a atualização de interfaces e a
+retomada WAN; não comprova uma nova coleta WireGuard após o reboot.
+Antes da queda, a coleta WireGuard estava funcionando.
+
+O desenvolvedor confirmou que o Electron atualizado na branch
+feature/monitoring-sync (commit c9c729c) acompanhou corretamente as
+mudanças. O polling das telas de estado e do detalhe de recursos passou
+de 30 para 5 s, utilizando os endpoints existentes. Incidentes, rede
+e histórico preservam suas cadências. A coleta antecipada é adicional
+quando necessária, não altera os intervalos periódicos nem o esquema.
+
+A Fase 2 e a sincronização Desktop estão homologadas no escopo do
+laboratório e prontas para integração às respectivas linhas de
+desenvolvimento. A capacidade de 100 equipamentos, a pressão sobre o
+pool e o WAL, o efeito das leituras mais frequentes e a latência sob
+saturação permanecem pendentes de testes de carga. Não há necessidade
+de nova migration. O próximo marco é um simulador RouterOS isolado e
+um benchmark progressivo com cenários de latência, indisponibilidade,
+múltiplas WANs e peers.
+
+Fonte: logs, resultado de npm test e confirmação visual fornecidos
+pelo desenvolvedor; não houve acesso SSH independente do assistente.
