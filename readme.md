@@ -3,11 +3,14 @@
 > Documentação operacional da preparação da VPS, instalação e publicação da API, banco de dados, HTTPS e renovação automática de certificados.
 >
 > **Implantação inicial:** 29/11/2026  
-> **Última atualização:** sessão de 06/12/2026 — regressão e endurecimento (UTC−3)  
+> **Última atualização:** sessão de 06/12/2026 — endpoints REST e refatoração modular (UTC−3)  
 > **Servidor:** Ubuntu 24.04  
 > **IP público:** `162.35.42.197`  
 > **Diretório da API:** `/opt/mikrotik-manager/api`  
 > **Serviços systemd:** `mikrotik-api.service`, `mikrotik-monitor.service`, `mikrotik-retention.service` e `mikrotik-retention.timer`
+
+
+> **Nota de arquitetura:** a estrutura atual dos módulos está documentada na Parte V. Caminhos de arquivos e comandos das partes anteriores representam o estado histórico do projeto e devem ser adaptados antes de serem executados.
 
 ---
 
@@ -1755,3 +1758,248 @@ Na próxima sessão, consultar os dois repositórios antes de editar: API `gabri
 
 Base: README publicado no commit `097aac0d7cef652574ff92a24780fe86c2adf5e4`, blob `6932230f9de515268f8f4565b8027e351cad0ba2`, conferido por hash Git da cópia local. Consultados no GitHub `src/app.js`, rotas de autenticação/equipamentos, migrations 001/003/004/005/006/007, repositories, coletores, serviços de eventos, retenção, frescor, lock e Scheduler relevantes. A implementação dos novos módulos locais foi reconstruída a partir do código fornecido durante a conversa e das saídas de validação enviadas pelo usuário; ainda não houve inspeção direta da versão nova no GitHub nem execução independente pelo assistente. Partes I–III preservadas como histórico (cabeçalho atualizado). Os resultados reais são os reportados, e exemplos JSON são contratos ou trechos de respostas devidamente identificados, não chamadas adicionais. Nenhuma senha, token, chave privada ou dump foi acrescentado.
 
+---
+
+# Parte V — Refatoração da arquitetura modular
+
+## 57. Objetivo da refatoração
+
+Após a implementação e validação dos dez endpoints
+REST de monitoramento, o backend foi reorganizado
+para melhorar sua legibilidade, manutenção e
+capacidade de evolução.
+
+Commit de referência anterior:
+
+`5521815c66d1b10c3876a96c1f15952ca9b59724`
+
+A reorganização preserva o modelo de monólito
+modular, a linguagem JavaScript, o CommonJS,
+o Fastify e o PostgreSQL.
+
+Não foram introduzidas novas dependências,
+migrations ou regras de negócio.
+
+## 58. Nova estrutura de diretórios
+
+```text
+api/
+├── migrations/
+├── scripts/
+├── src/
+│   ├── app.js
+│   ├── monitor.js
+│   ├── retention.js
+│   ├── config/
+│   │   └── database.js
+│   ├── integrations/
+│   │   └── routeros/
+│   │       └── routerosRestClient.js
+│   ├── shared/
+│   │   └── security/
+│   │       ├── credentialEncryptionService.js
+│   │       └── passwordService.js
+│   └── modules/
+│       ├── auth/
+│       ├── equipments/
+│       └── monitoring/
+│           ├── collectors/
+│           ├── configuration/
+│           ├── engine/
+│           ├── events/
+│           ├── history/
+│           ├── network/
+│           ├── read/
+│           ├── retention/
+│           ├── routes/
+│           └── utils/
+├── tests/
+│   ├── integrations/
+│   │   └── routeros/
+│   └── monitoring/
+│       ├── collectors/
+│       ├── configuration/
+│       ├── engine/
+│       ├── events/
+│       ├── history/
+│       ├── network/
+│       ├── retention/
+│       ├── routes/
+│       └── utils/
+├── package.json
+├── package-lock.json
+└── readme.md
+```
+
+## 59. Responsabilidades arquiteturais
+
+| Diretório | Responsabilidade |
+|---|---|
+| config | Configuração da infraestrutura |
+| integrations/routeros | Comunicação HTTPS com RouterOS |
+| shared/security | Criptografia de credenciais e senhas |
+| modules/auth | Autenticação e sessões |
+| modules/equipments | Cadastro e gerenciamento de equipamentos |
+| monitoring/collectors | Coleta e persistência de observações |
+| monitoring/configuration | Configuração, credenciais e auditoria |
+| monitoring/engine | Scheduler e exclusão mútua |
+| monitoring/events | Incidentes e máquina de estados |
+| monitoring/history | Consultas de séries temporais |
+| monitoring/network | Descoberta e sondagem WAN |
+| monitoring/read | Consultas de estado atual |
+| monitoring/retention | Consolidação e retenção histórica |
+| monitoring/routes | Exposição das rotas REST |
+| monitoring/utils | Funções auxiliares |
+
+Os testes acompanham a organização funcional
+dos módulos correspondentes.
+
+Os pontos de entrada permanecem em src/app.js,
+src/monitor.js e src/retention.js, preservando
+as unidades systemd e os comandos de execução.
+
+## 60. Inventário dos arquivos reorganizados
+
+| Caminho anterior | Caminho atual |
+|---|---|
+| `src/services/routerosRestClient.js` | `src/integrations/routeros/routerosRestClient.js` |
+| `src/services/equipmentService.js` | `src/modules/equipments/equipmentService.js` |
+| `src/modules/monitoring/monitoringConfigGuard.js` | `src/modules/monitoring/configuration/monitoringConfigGuard.js` |
+| `src/modules/monitoring/monitoringConfigService.js` | `src/modules/monitoring/configuration/monitoringConfigService.js` |
+| `src/modules/monitoring/monitoringRepository.js` | `src/modules/monitoring/configuration/monitoringRepository.js` |
+| `src/modules/monitoring/monitoringLockService.js` | `src/modules/monitoring/engine/monitoringLockService.js` |
+| `src/modules/monitoring/monitoringScheduler.js` | `src/modules/monitoring/engine/monitoringScheduler.js` |
+| `src/modules/monitoring/equipmentEventService.js` | `src/modules/monitoring/events/equipmentEventService.js` |
+| `src/modules/monitoring/eventStateMachine.js` | `src/modules/monitoring/events/eventStateMachine.js` |
+| `src/modules/monitoring/linkEventService.js` | `src/modules/monitoring/events/linkEventService.js` |
+| `src/modules/monitoring/monitoringEventReadRepository.js` | `src/modules/monitoring/events/monitoringEventReadRepository.js` |
+| `src/modules/monitoring/monitoringEventReadService.js` | `src/modules/monitoring/events/monitoringEventReadService.js` |
+| `src/modules/monitoring/monitoringHistoryRepository.js` | `src/modules/monitoring/history/monitoringHistoryRepository.js` |
+| `src/modules/monitoring/monitoringHistoryService.js` | `src/modules/monitoring/history/monitoringHistoryService.js` |
+| `src/modules/monitoring/linkDiscoveryService.js` | `src/modules/monitoring/network/linkDiscoveryService.js` |
+| `src/modules/monitoring/linkProbeService.js` | `src/modules/monitoring/network/linkProbeService.js` |
+| `src/modules/monitoring/monitoringReadRepository.js` | `src/modules/monitoring/read/monitoringReadRepository.js` |
+| `src/modules/monitoring/monitoringReadService.js` | `src/modules/monitoring/read/monitoringReadService.js` |
+| `src/modules/monitoring/metricRetentionService.js` | `src/modules/monitoring/retention/metricRetentionService.js` |
+| `src/modules/monitoring/monitoringRoutes.js` | `src/modules/monitoring/routes/monitoringRoutes.js` |
+| `src/modules/monitoring/observationFreshness.js` | `src/modules/monitoring/utils/observationFreshness.js` |
+| `src/services/credentialEncryptionService.js` | `src/shared/security/credentialEncryptionService.js` |
+| `src/services/passwordService.js` | `src/shared/security/passwordService.js` |
+| `tests/monitoring/routerosRestClient.test.js` | `tests/integrations/routeros/routerosRestClient.test.js` |
+| `tests/monitoring/wireguardCollector.test.js` | `tests/monitoring/collectors/wireguardCollector.test.js` |
+| `tests/monitoring/monitoringConfig.test.js` | `tests/monitoring/configuration/monitoringConfig.test.js` |
+| `tests/monitoring/monitoringRepository.test.js` | `tests/monitoring/configuration/monitoringRepository.test.js` |
+| `tests/monitoring/monitoringConsistency.test.js` | `tests/monitoring/engine/monitoringConsistency.test.js` |
+| `tests/monitoring/monitoringScheduler.test.js` | `tests/monitoring/engine/monitoringScheduler.test.js` |
+| `tests/monitoring/equipmentEventService.test.js` | `tests/monitoring/events/equipmentEventService.test.js` |
+| `tests/monitoring/eventStateMachine.test.js` | `tests/monitoring/events/eventStateMachine.test.js` |
+| `tests/monitoring/linkEventService.test.js` | `tests/monitoring/events/linkEventService.test.js` |
+| `tests/monitoring/monitoringEventRead.test.js` | `tests/monitoring/events/monitoringEventRead.test.js` |
+| `tests/monitoring/monitoringHistory.test.js` | `tests/monitoring/history/monitoringHistory.test.js` |
+| `tests/monitoring/linkProbeService.test.js` | `tests/monitoring/network/linkProbeService.test.js` |
+| `tests/monitoring/metricRetentionService.test.js` | `tests/monitoring/retention/metricRetentionService.test.js` |
+| `tests/monitoring/monitoringNetworkRoutes.test.js` | `tests/monitoring/routes/monitoringNetworkRoutes.test.js` |
+| `tests/monitoring/monitoringRoutes.test.js` | `tests/monitoring/routes/monitoringRoutes.test.js` |
+| `tests/monitoring/observationFreshness.test.js` | `tests/monitoring/utils/observationFreshness.test.js` |
+
+
+Os exemplos históricos das partes anteriores
+devem utilizar os caminhos atualizados desta tabela.
+
+## 61. Procedimento de reorganização
+
+A reorganização foi automatizada utilizando Python
+e git mv, com validação antecipada dos destinos
+e resolução dos imports relativos CommonJS.
+
+Resultados da execução:
+
+- 52 arquivos JavaScript examinados.
+- 39 arquivos movimentados.
+- 43 arquivos com imports atualizados.
+- 92 imports relativos recalculados.
+- 2 diretórios antigos vazios removidos.
+- Nenhuma alteração planejada nas regras de negócio.
+- Nenhuma migration ou dependência nova.
+
+O script interrompe a execução caso identifique
+imports não resolvidos, destinos conflitantes,
+alterações locais anteriores ou caminhos dinâmicos
+não suportados.
+
+## 62. Validação de regressão
+
+A validação realizada após a reorganização apresentou:
+
+| Indicador | Antes | Depois |
+|---|---:|---:|
+| Diretórios | 14 | 36 |
+| Arquivos | 62 | 62 |
+| Testes aprovados | 254 | 254 |
+| Testes com falha | 0 | 0 |
+| Migrations | 7 | 7 |
+
+Todos os arquivos JavaScript foram submetidos
+ao node --check.
+
+A suíte completa foi executada duas vezes,
+com 254 testes aprovados em ambas as execuções.
+
+O Fastify confirmou o registro de 19 rotas:
+
+- 3 rotas de autenticação.
+- 6 rotas de gerenciamento de equipamentos.
+- 10 rotas de monitoramento.
+
+A rota /health permanece no ponto de entrada
+da API e não faz parte dessas 19 rotas.
+
+O git diff HEAD --check foi concluído sem erros.
+
+## 63. Diretrizes para evolução da arquitetura
+
+1. Manter módulos organizados por domínio e função.
+2. Manter SQL nos repositories ou serviços de
+   persistência responsáveis pela operação.
+3. Não concentrar regras de negócio nos handlers HTTP.
+4. Isolar integrações externas em integrations/.
+5. Colocar funcionalidades efetivamente compartilhadas
+   em shared/, evitando uma pasta genérica de serviços.
+6. Manter testes próximos da organização conceitual
+   dos módulos que validam.
+7. Separar refatorações estruturais de mudanças
+   comportamentais no histórico Git.
+8. Não criar abstrações ou microserviços sem uma
+   necessidade concreta do projeto.
+
+Uma futura integração Telegram poderá utilizar:
+
+- src/modules/notifications/
+- src/integrations/telegram/
+
+Esses módulos ainda não foram implementados.
+
+## 64. Encerramento e próximo marco
+
+A refatoração estrutural passou nos testes de
+regressão e no registro isolado das rotas.
+
+O procedimento de implantação prevê reiniciar
+o monitor e a API, verificar as coletas,
+o endpoint /health, a proteção HTTP 401 e
+o estado do timer de retenção.
+
+A confirmação do timer ativo não comprova,
+isoladamente, a execução bem-sucedida de
+um novo lote de retenção.
+
+Permanecem as limitações funcionais e operacionais
+documentadas na seção 55.
+
+O próximo marco será integrar os dez endpoints
+REST de monitoramento ao aplicativo Desktop,
+utilizando Electron, IPC, preload e React.
+
+Não houve execução independente dos testes
+ou acesso SSH pelo assistente. Os resultados
+registrados foram fornecidos pelo desenvolvedor.

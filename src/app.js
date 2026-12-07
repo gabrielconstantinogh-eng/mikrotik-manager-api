@@ -8,7 +8,7 @@ const pool = require('./config/database');
 const authRoutes = require('./modules/auth/authRoutes');
 
 const equipmentRoutes = require('./modules/equipments/equipmentRoutes');
-const monitoringRoutes = require('./modules/monitoring/monitoringRoutes');
+const monitoringRoutes = require('./modules/monitoring/routes/monitoringRoutes');
 
 const app = Fastify({
     logger: true,

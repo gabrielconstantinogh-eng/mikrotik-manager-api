@@ -3,11 +3,11 @@ const pool = require('../../../config/database');
 
 const {
     RouterOSRestClient
-} = require('../../../services/routerosRestClient');
+} = require('../../../integrations/routeros/routerosRestClient');
 
 const {
     getMonitoringCredentials
-} = require('../monitoringRepository');
+} = require('../configuration/monitoringRepository');
 
 function parseBoolean(value) {
     if (value === true || value === 'true') {

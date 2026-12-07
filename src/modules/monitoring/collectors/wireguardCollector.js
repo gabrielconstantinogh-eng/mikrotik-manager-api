@@ -3,15 +3,15 @@ const pool = require('../../../config/database');
 
 const {
     RouterOSRestClient
-} = require('../../../services/routerosRestClient');
+} = require('../../../integrations/routeros/routerosRestClient');
 
 const {
     getMonitoringCredentials
-} = require('../monitoringRepository');
+} = require('../configuration/monitoringRepository');
 
 const {
     isFreshObservation
-} = require('../observationFreshness');
+} = require('../utils/observationFreshness');
 
 const HANDSHAKE_ACTIVE_SECONDS = 180;
 

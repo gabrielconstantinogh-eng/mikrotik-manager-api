@@ -5,7 +5,7 @@ const pool = require('./config/database');
 const {
     runMetricRetention
 } = require(
-    './modules/monitoring/metricRetentionService'
+    './modules/monitoring/retention/metricRetentionService'
 );
 
 function log(message) {

@@ -5,7 +5,7 @@ require('dotenv').config({
 
 const readline = require('node:readline/promises');
 const pool = require('../src/config/database');
-const { hashPassword } = require('../src/services/passwordService');
+const { hashPassword } = require('../src/shared/security/passwordService');
 
 function readHidden(prompt) {
     return new Promise((resolve, reject) => {

@@ -2,24 +2,24 @@ const pool = require('../../../config/database');
 
 const {
     RouterOSRestClient
-} = require('../../../services/routerosRestClient');
+} = require('../../../integrations/routeros/routerosRestClient');
 
 const {
     getMonitoringCredentials
-} = require('../monitoringRepository');
+} = require('../configuration/monitoringRepository');
 
 const {
     discoverLinks
-} = require('../linkDiscoveryService');
+} = require('../network/linkDiscoveryService');
 
 const {
     probeLink
-} = require('../linkProbeService');
+} = require('../network/linkProbeService');
 
 
 const {
     isFreshObservation
-} = require('../observationFreshness');
+} = require('../utils/observationFreshness');
 
 const previousSamples = new Map();
 

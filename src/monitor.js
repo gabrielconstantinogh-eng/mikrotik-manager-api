@@ -4,13 +4,13 @@ require('dotenv').config();
 const pool = require('./config/database');
 
 const MonitoringScheduler = require(
-    './modules/monitoring/monitoringScheduler'
+    './modules/monitoring/engine/monitoringScheduler'
 );
 
 const {
     acquireMonitoringLock
 } = require(
-    './modules/monitoring/monitoringLockService'
+    './modules/monitoring/engine/monitoringLockService'
 );
 
 const scheduler = new MonitoringScheduler();

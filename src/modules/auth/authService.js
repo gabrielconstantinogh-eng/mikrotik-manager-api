@@ -1,7 +1,7 @@
 
 const crypto = require('node:crypto');
 const pool = require('../../config/database');
-const { verifyPassword } = require('../../services/passwordService');
+const { verifyPassword } = require('../../shared/security/passwordService');
 
 const ACCESS_TOKEN_TTL = process.env.JWT_ACCESS_TTL || '15m';
 const REFRESH_TOKEN_DAYS = Number(process.env.REFRESH_TOKEN_DAYS || 7);
