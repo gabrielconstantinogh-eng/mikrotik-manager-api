@@ -495,6 +495,10 @@ class MonitoringScheduler {
                     observedAt,
                     errorCode
                 );
+
+            if (statusPersisted && status !== equipment.status) {
+                this.log(`${equipment.name} | Disponibilidade: ${equipment.status ?? 'unknown'} -> ${status}`);
+            }
         }
 
 
