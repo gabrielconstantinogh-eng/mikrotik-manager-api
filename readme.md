@@ -2640,3 +2640,66 @@ uma meta de engenharia, não uma capacidade comercial já homologada.
 Fonte: saídas de terminal e confirmação da interface fornecidas pelo
 desenvolvedor em 07/12/2026; revisão dos arquivos do commit pelo assistente,
 sem acesso SSH ou execução independente de testes na VPS.
+
+# Parte VIII — Disponibilidade e agendamento do Monitoring Engine (07/12/2026)
+
+## 83. Motivação
+
+Após a migration 008, o desenvolvedor observou atraso na indicação de
+offline e online durante reboot do MikroTik de laboratório. O Scheduler
+anterior dependia de recursos/interfaces e aguardava todos os workers
+do ciclo; o Desktop consultava os estados a cada 30 segundos.
+
+## 84. Implementação
+
+O módulo engine/availabilityProbe.js usa o cliente REST existente e
+GET /system/identity, com autenticação e validação TLS preservadas.
+A resposta precisa conter uma identidade válida. Erros de transporte,
+autenticação e TLS mantêm as categorias existentes. Falhas locais na
+sondagem não são convertidas em indisponibilidade do equipamento.
+
+O alvo de disponibilidade é 10 s após a última observação. Quando
+recursos ou interfaces estão previstos, suas observações substituem
+a consulta adicional. Há uma observação de estado por passagem, com
+o mecanismo transacional existente e duas confirmações de incidentes.
+Não são inseridas novas séries históricas de disponibilidade.
+Atualizações de estado e incidentes continuam produzindo escritas e WAL.
+
+Os intervalos configurados de recursos, interfaces, WAN e WireGuard
+permanecem os mesmos. O timeout REST permanece 10 s. A disponibilidade
+tem agenda própria, mas ainda compartilha a execução e o lock do
+equipamento com os demais coletores.
+
+## 85. Despacho e limites
+
+O Scheduler reavalia a fila a cada 2 s após concluir a consulta de
+agendamento, sem aguardar todos os trabalhos ativos. Seleciona apenas
+equipamentos com trabalho devido e sem execução em andamento; ordena
+pelo despacho menos recente. O limite de três trabalhos simultâneos
+permanece, assim como o lock exclusivo global e por equipamento.
+O encerramento espera os trabalhos ativos antes de fechar o pool.
+
+A meta de 10 s não é uma garantia: filas saturadas, timeouts, sondagens
+WAN e locks podem atrasar verificações. Não foi ampliada a concorrência
+nem separado o pool de locks. Não há migration ou nova dependência.
+
+## 86. Testes e homologação
+
+Adicionados nove testes em availabilityScheduling.test.js para identidade,
+erros REST e locais, reaproveitamento de coletas, agendamento, ausência
+de sobreposição, reutilização de vagas e encerramento. Os testes existentes
+de Scheduler foram adaptados para isolar a nova agenda.
+
+Executar npm test sem apontar MONITORING_TEST_DATABASE_URL ao banco real.
+A suíte ainda precisa ser executada na VPS ou ambiente isolado; não
+registrar aprovação antes de obter a saída. Validar a unidade
+mikrotik-monitor.service, coletas usuais e transições de disponibilidade
+em reboot controlado do equipamento de laboratório. Comparar timestamps
+do log do monitor com a percepção no Electron; o polling Desktop ainda
+é de 30 s e não foi alterado nesta fase.
+
+A implantação não exige migration; basta atualizar a revisão do monitor
+em janela de teste e reiniciar seu serviço. Manter permissões de leitura
+dos arquivos pela conta mikrotik-api. Em caso de regressão, voltar ao
+commit anterior com os serviços pertinentes parados e reiniciar o monitor.
+O teste de carga com 100 equipamentos continua pendente.
