@@ -133,8 +133,8 @@ test('Calcula limites da política padrão', () => {
     );
 
     assert.deepEqual(result, {
-        raw: '2026-11-29T02:15:00.000Z',
-        fiveMinute: '2026-09-07T02:00:00.000Z',
+        raw: '2026-12-04T02:15:00.000Z',
+        fiveMinute: '2026-11-06T02:00:00.000Z',
         hourly: '2025-12-06T02:00:00.000Z'
     });
 });

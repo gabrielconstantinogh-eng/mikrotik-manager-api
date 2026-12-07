@@ -2408,3 +2408,121 @@ A integração com o Desktop permanece pendente. O desenvolvimento continuará e
 Base documental: código e commits publicados no GitHub, revisão dos módulos VPS e dos nove testes, e registros de terminal da VPS apresentados pelo desenvolvedor em 07/12/2026.
 
 As evidências de execução dos testes, consultas HTTP e publicação Git foram fornecidas pelo desenvolvedor. A revisão da documentação e do código foi realizada pelo assistente, sem acesso SSH independente ao servidor. Nenhum resultado não executado foi registrado como concluído.
+
+# Parte VII — Otimização de armazenamento e preparação para produção
+
+## 76. Objetivo e diagnóstico anterior
+
+A Fase 1 prepara o banco PostgreSQL dedicado por cliente para uma meta de
+aproximadamente 100 equipamentos, com múltiplas WANs e peers WireGuard.
+A VPS de referência tem 1 vCPU, 2 GiB de RAM e cerca de 40 GB de disco.
+
+Antes desta alteração, o diagnóstico real de `monitoring_metrics` indicava
+86.099 registros estimados, 7.664 KiB de dados, aproximadamente 15 MiB de
+índices e 23 MiB no total. O timer executava a cada 15 minutos. A última
+execução observada durou 18 ms e não encontrou dados vencidos. Essa medição
+descreve o ambiente anterior à alteração.
+
+## 77. Retenção e contrato histórico
+
+| Resolução | Retenção padrão | Janela máxima por consulta |
+| --- | ---: | ---: |
+| Bruta | 2 dias | 1 dia |
+| 5 minutos | 30 dias | 7 dias |
+| 1 hora | 365 dias | 365 dias |
+
+A retenção e a API histórica usam o mesmo cálculo de cortes. O corte bruto
+é alinhado em 5 minutos. Os cortes das agregações são alinhados em horas.
+A rotina agrega buckets completos antes de apagar a origem na mesma
+transação. Cada série preserva seu escopo, unidade, soma, mínimo, máximo e
+contagem. A média continua a ser a soma dividida pela contagem de amostras.
+A cadência do timer permanece a mesma.
+
+As séries históricas de bytes absolutos dos recursos e de contadores
+acumulados dos peers continuam aceitas pelo endpoint histórico. Elas
+retornam pontos legados disponíveis dentro da janela e resolução pedidas.
+Novas leituras de estado atual não criam pontos para essas séries.
+Os formatos REST, a paginação e as regras de atualidade permanecem compatíveis
+com o Electron.
+
+## 78. Migration 008 e escrita
+
+`008_monitoring_storage_optimization.sql` usa uma transação e o advisory
+lock de retenção `704005`. Registra sua aplicação em `schema_migrations`.
+Ela cria `monitoring_resource_latest`, com chave primária por equipamento
+e métrica, exclusão em cascata e fillfactor 80. O backfill escolhe a última
+amostra válida de cada métrica absoluta, resolve empates pelo maior ID
+histórico e preserva todos os registros existentes.
+
+O coletor de recursos grava no histórico `cpu_load`, `memory_usage`,
+`disk_usage` e `uptime`. Total, livre e usado de memória e disco vão para
+a tabela de estado atual. A mesma transação verifica se a coleta segue
+habilitada, grava os dois conjuntos e faz rollback se uma escrita falhar.
+A data usada é a da observação. Valores zero são válidos, observações
+indisponíveis são omitidas e o upsert aceita somente timestamps mais novos.
+
+O coletor WireGuard mantém os acumulados de 64 bits no inventário de peers,
+onde são devolvidos como strings decimais. As taxas e a idade do handshake
+continuam no histórico. Novas configurações usam 60 segundos para recursos,
+30 para interfaces, 30 para WAN e 60 para WireGuard. Configurações existentes
+e a detecção de incidentes são preservadas.
+
+## 79. Índices e leituras do estado atual
+
+O índice `idx_monitoring_metrics_scope_latest` usa
+`(equipment_id, interface_id, peer_id, metric_type, collected_at DESC, id DESC)`.
+Ele substitui os três índices de leitura por escopo. Os prefixos de
+equipamento, equipamento/interface e equipamento/interface/peer também
+atendem as buscas de referências das chaves estrangeiras. A chave primária
+e o índice cronológico da retenção são preservados, assim como os índices
+de rollup.
+
+Para WAN e WireGuard, a consulta usa um `LIMIT 1` lateral por tipo de
+métrica e escopo, com desempate pelo maior ID. Nos recursos, a consulta
+compara o estado atual com o candidato legado mais recente. Ela respeita
+`as_of` nas duas fontes e prefere o estado atual no empate. Quando o
+estado atual é posterior a `as_of`, a consulta ainda pode usar o legado.
+A tabela nova guarda somente a última versão, portanto não permite
+reconstituir snapshots absolutos anteriores que já tenham sido substituídos.
+
+## 80. Estimativa de capacidade e diagnóstico
+
+Num cenário com 100 equipamentos, duas WANs e dois peers por equipamento,
+considerando quatro métricas de recursos a cada 60 s, seis por WAN a cada
+30 s e três por peer a cada 60 s, a produção nominal é de 4,90 milhões de
+amostras brutas por dia. Com buckets sempre preenchidos, isso equivale a
+cerca de 9,79 milhões de linhas brutas em 2 dias, 17,74 milhões de buckets
+de 5 minutos na faixa entre 2 e 30 dias e 17,69 milhões de buckets de 1 hora
+entre 30 e 365 dias. As estimativas desconsideram lacunas, alinhamento dos
+cortes, atrasos de retenção e outras tabelas. O estado atual tem até 600
+linhas. WANs e peers adicionais aumentam a estimativa.
+
+Essas contagens não indicam o tamanho em disco. A homologação deve medir
+o tamanho de dados e índices por resolução, WAL, linhas mortas, pressão
+de memória e espaço para manutenção. A Fase 1 não demonstra capacidade
+para 100 MikroTiks na VPS de referência.
+
+Execute `node scripts/monitoring-capacity-report.js` com a configuração
+normal do banco. O relatório JSON usa uma transação de leitura e mostra
+bytes por tabela e índice de monitoramento, tamanho do banco, estimativas
+de linhas vivas e mortas, autovacuum e timestamp mais antigo de cada
+resolução. A política e os cortes reportados são os definidos pelo código
+em execução.
+
+## 81. Validação e próximos passos
+
+A suíte `npm test` inclui testes unitários de escrita, zero, métricas
+ausentes e rollback. Com `MONITORING_TEST_DATABASE_URL` configurada para
+um PostgreSQL descartável, a suíte também verifica as migrations até a 008,
+proteção contra observações antigas, leituras legadas, WAN, WireGuard,
+contadores de 64 bits, agregação e cascatas.
+
+Em PostgreSQL 16 local, o `EXPLAIN` com 125.000 amostras sintéticas usou
+o novo índice nas buscas de recursos atuais, WAN e WireGuard. A consulta
+histórica bruta de recursos também usou o índice, via bitmap scan neste
+cenário. O relatório de capacidade foi executado no banco sintético.
+Esses testes não mediram latência sob carga, capacidade da VPS ou ganho
+em relação ao ambiente anterior.
+
+O [procedimento de homologação](docs/database-optimization.md) detalha
+backup, implantação, validação e recuperação.

@@ -172,24 +172,35 @@ function createMonitoringReadRepository(
                 AS types(metric_type)
 
             CROSS JOIN LATERAL (
-                SELECT
-                    m.metric_type,
-                    m.value,
-                    m.unit,
-                    m.collected_at
+                SELECT candidate.metric_type, candidate.value,
+                    candidate.unit, candidate.collected_at
+                FROM (
+                    SELECT l.metric_type, l.value, l.unit, l.collected_at,
+                        TRUE AS current_state
+                    FROM monitoring_resource_latest l
+                    WHERE l.equipment_id = $1::BIGINT
+                      AND l.metric_type = types.metric_type
+                      AND l.collected_at <= $3::TIMESTAMPTZ
 
-                FROM monitoring_metrics m
+                    UNION ALL
 
-                WHERE m.equipment_id = $1::BIGINT
-                  AND m.interface_id IS NULL
-                  AND m.peer_id IS NULL
-                  AND m.metric_type = types.metric_type
-                  AND m.collected_at <= $3::TIMESTAMPTZ
-
-                ORDER BY
-                    m.collected_at DESC,
-                    m.id DESC
-
+                    (
+                        SELECT m.metric_type, m.value, m.unit, m.collected_at,
+                            FALSE AS current_state
+                        FROM monitoring_metrics m
+                        WHERE m.equipment_id = $1::BIGINT
+                          AND m.interface_id IS NULL
+                          AND m.peer_id IS NULL
+                          AND m.metric_type = types.metric_type
+                          AND m.collected_at <= $3::TIMESTAMPTZ
+                          AND m.value > '-Infinity'::DOUBLE PRECISION
+                          AND m.value < 'Infinity'::DOUBLE PRECISION
+                        -- Include the IS NULL index keys so PostgreSQL can preserve index order.
+                        ORDER BY m.interface_id, m.peer_id, m.collected_at DESC, m.id DESC
+                        LIMIT 1
+                    )
+                ) candidate
+                ORDER BY candidate.collected_at DESC, candidate.current_state DESC
                 LIMIT 1
             ) metric
         `, [
@@ -285,11 +296,13 @@ function createMonitoringReadRepository(
 
             LEFT JOIN LATERAL (
                 SELECT jsonb_agg(
-                    to_jsonb(sample)
+                    to_jsonb(sample) ORDER BY sample.metric_type
                 ) AS metrics
 
-                FROM (
-                    SELECT DISTINCT ON (m.metric_type)
+                FROM UNNEST($4::TEXT[]) AS types(metric_type)
+
+                CROSS JOIN LATERAL (
+                    SELECT
                         m.metric_type,
                         m.value,
                         m.unit,
@@ -300,13 +313,15 @@ function createMonitoringReadRepository(
                     WHERE m.equipment_id = i.equipment_id
                       AND m.interface_id = i.id
                       AND m.peer_id IS NULL
-                      AND m.metric_type = ANY($4::TEXT[])
+                      AND m.metric_type = types.metric_type
                       AND m.collected_at <= $5::TIMESTAMPTZ
 
+                    -- peer_id is NULL for every candidate and is an index prefix.
                     ORDER BY
-                        m.metric_type,
+                        m.peer_id,
                         m.collected_at DESC,
                         m.id DESC
+                    LIMIT 1
                 ) sample
             ) latest ON TRUE
 
@@ -389,11 +404,13 @@ function createMonitoringReadRepository(
 
             LEFT JOIN LATERAL (
                 SELECT jsonb_agg(
-                    to_jsonb(sample)
+                    to_jsonb(sample) ORDER BY sample.metric_type
                 ) AS metrics
 
-                FROM (
-                    SELECT DISTINCT ON (m.metric_type)
+                FROM UNNEST($4::TEXT[]) AS types(metric_type)
+
+                CROSS JOIN LATERAL (
+                    SELECT
                         m.metric_type,
                         m.value,
                         m.unit,
@@ -404,13 +421,13 @@ function createMonitoringReadRepository(
                     WHERE m.equipment_id = p.equipment_id
                       AND m.interface_id = p.interface_id
                       AND m.peer_id = p.id
-                      AND m.metric_type = ANY($4::TEXT[])
+                      AND m.metric_type = types.metric_type
                       AND m.collected_at <= $5::TIMESTAMPTZ
 
                     ORDER BY
-                        m.metric_type,
                         m.collected_at DESC,
                         m.id DESC
+                    LIMIT 1
                 ) sample
             ) latest ON TRUE
 

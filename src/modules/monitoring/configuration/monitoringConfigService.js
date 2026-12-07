@@ -159,7 +159,7 @@ function createMonitoringConfigService(
                 ) AS username,
 
                 COALESCE(
-                    s.resource_interval_seconds, 30
+                    s.resource_interval_seconds, 60
                 ) AS resource_interval_seconds,
 
                 COALESCE(

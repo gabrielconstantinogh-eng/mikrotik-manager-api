@@ -390,22 +390,6 @@ async function storePeerMetrics(
         }
     }
 
-    if (peer.rxBytes !== null) {
-        addMetric(
-            'wireguard_rx_bytes',
-            Number(peer.rxBytes),
-            'bytes'
-        );
-    }
-
-    if (peer.txBytes !== null) {
-        addMetric(
-            'wireguard_tx_bytes',
-            Number(peer.txBytes),
-            'bytes'
-        );
-    }
-
     addMetric(
         'wireguard_handshake_age',
         peer.handshakeAgeSeconds,

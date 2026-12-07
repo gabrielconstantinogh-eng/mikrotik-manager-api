@@ -4,8 +4,8 @@ const pool = require('../../../config/database');
 const DAY_MS = 86400000;
 
 const DEFAULT_POLICY = Object.freeze({
-    rawRetentionDays: 7,
-    fiveMinuteRetentionDays: 90,
+    rawRetentionDays: 2,
+    fiveMinuteRetentionDays: 30,
     hourlyRetentionDays: 365,
     batchSize: 10000,
     maxBatchesPerStage: 10

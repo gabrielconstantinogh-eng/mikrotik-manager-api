@@ -206,9 +206,31 @@ function buildMetrics(resources) {
     );
 }
 
-async function collectResources(equipmentId) {
-    const credentials =
-        await getMonitoringCredentials(equipmentId);
+const resourceMetricRows = `
+    SELECT $1::BIGINT, sample.metric_type, sample.value, sample.unit, $5::TIMESTAMPTZ
+    FROM UNNEST($2::TEXT[], $3::DOUBLE PRECISION[], $4::TEXT[])
+        AS sample(metric_type, value, unit)
+`;
+
+function resourceMetricParams(equipmentId, metrics, collectedAt) {
+    return [
+        equipmentId,
+        metrics.map(metric => metric.type),
+        metrics.map(metric => metric.value),
+        metrics.map(metric => metric.unit),
+        collectedAt
+    ];
+}
+
+async function collectResources(
+    equipmentId,
+    {
+        database = pool,
+        getCredentials = getMonitoringCredentials,
+        createClient = credentials => new RouterOSRestClient(credentials)
+    } = {}
+) {
+    const credentials = await getCredentials(equipmentId);
 
     if (!credentials) {
         throw new Error(
@@ -216,9 +238,10 @@ async function collectResources(equipmentId) {
         );
     }
 
-    const routeros = new RouterOSRestClient(credentials);
+    const routeros = createClient(credentials);
 
     const rawResources = await routeros.getResources();
+    const collectedAt = new Date().toISOString();
 
     const resources = normalizeResources(rawResources);
     const metrics = buildMetrics(resources);
@@ -229,9 +252,7 @@ async function collectResources(equipmentId) {
         );
     }
 
-    const collectedAt = new Date().toISOString();
-
-    const client = await pool.connect();
+    const client = await database.connect();
 
     try {
         await client.query('BEGIN');
@@ -251,48 +272,42 @@ async function collectResources(equipmentId) {
             );
         }
 
-        const values = [];
+        const historical = metrics.filter(metric => metric.unit !== 'bytes');
+        const latest = metrics.filter(metric => metric.unit === 'bytes');
 
-        const placeholders = metrics.map((metric, index) => {
-            const offset = index * 5;
+        let metricsStored = 0;
 
-            values.push(
-                equipmentId,
-                metric.type,
-                metric.value,
-                metric.unit,
-                collectedAt
-            );
+        if (historical.length > 0) {
+            const result = await client.query(`
+                INSERT INTO monitoring_metrics (
+                    equipment_id, metric_type, value, unit, collected_at
+                )
+                ${resourceMetricRows}
+            `, resourceMetricParams(equipmentId, historical, collectedAt));
 
-            return `(
-                $${offset + 1},
-                NULL,
-                $${offset + 2},
-                $${offset + 3},
-                $${offset + 4},
-                $${offset + 5}
-            )`;
-        });
+            metricsStored = result.rowCount;
+        }
 
-        const result = await client.query(
-            `INSERT INTO monitoring_metrics (
-                equipment_id,
-                interface_id,
-                metric_type,
-                value,
-                unit,
-                collected_at
-            )
-            VALUES ${placeholders.join(', ')}`,
-            values
-        );
+        if (latest.length > 0) {
+            await client.query(`
+                INSERT INTO monitoring_resource_latest (
+                    equipment_id, metric_type, value, unit, collected_at
+                )
+                ${resourceMetricRows}
+                ON CONFLICT (equipment_id, metric_type) DO UPDATE SET
+                    value = EXCLUDED.value,
+                    unit = EXCLUDED.unit,
+                    collected_at = EXCLUDED.collected_at
+                WHERE EXCLUDED.collected_at > monitoring_resource_latest.collected_at
+            `, resourceMetricParams(equipmentId, latest, collectedAt));
+        }
 
         await client.query('COMMIT');
 
         return {
             equipmentId: String(equipmentId),
             collectedAt,
-            metricsStored: result.rowCount,
+            metricsStored,
             resources
         };
 
