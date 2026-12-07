@@ -79,6 +79,8 @@ async function collectInterfaces(equipmentId) {
 
     const rawInterfaces = await routeros.getInterfaces();
 
+    const collectedAt = new Date().toISOString();
+
     if (
         !Array.isArray(rawInterfaces) ||
         rawInterfaces.length === 0
@@ -142,7 +144,7 @@ async function collectInterfaces(equipmentId) {
                     $1, $2, $3, $4, $5,
                     $6, $7, TRUE,
                     $8, $9, $10, $11,
-                    NOW(), NOW()
+                    $12::TIMESTAMPTZ, $12::TIMESTAMPTZ
                 )
 
                 ON CONFLICT (equipment_id, routeros_id)
@@ -157,7 +159,7 @@ async function collectInterfaces(equipmentId) {
                     tx_bytes = EXCLUDED.tx_bytes,
                     rx_errors = EXCLUDED.rx_errors,
                     tx_errors = EXCLUDED.tx_errors,
-                    last_seen_at = NOW()`,
+                    last_seen_at = EXCLUDED.last_seen_at`,
                 [
                     equipmentId,
                     item.routerosId,
@@ -169,7 +171,8 @@ async function collectInterfaces(equipmentId) {
                     item.rxBytes,
                     item.txBytes,
                     item.rxErrors,
-                    item.txErrors
+                    item.txErrors,
+                    collectedAt
                 ]
             );
         }
@@ -207,7 +210,7 @@ async function collectInterfaces(equipmentId) {
 
             missing: missingResult.rowCount,
 
-            collectedAt: new Date().toISOString()
+            collectedAt
         };
 
     } catch (error) {

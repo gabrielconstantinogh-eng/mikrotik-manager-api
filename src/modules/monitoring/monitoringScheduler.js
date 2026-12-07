@@ -28,11 +28,27 @@ const {
     collectWireGuard
 } = require('./collectors/wireguardCollector');
 
+const {
+    isFreshObservation
+} = require('./observationFreshness');
+
 const TICK_INTERVAL_MS = 5000;
 const MAX_CONCURRENT_EQUIPMENTS = 3;
 
 class MonitoringScheduler {
-    constructor() {
+    constructor(dependencies = {}) {
+        this.dependencies = {
+            pool,
+            listEnabledEquipments,
+            collectResources,
+            collectInterfaces,
+            collectLinks,
+            collectWireGuard,
+            processEquipmentObservation,
+            processLinkObservation,
+            ...dependencies
+        };
+
         this.running = false;
         this.timer = null;
         this.currentTick = null;
@@ -96,36 +112,11 @@ class MonitoringScheduler {
         return 'api_error';
     }
 
-    async updateStatus(equipmentId, status, errorCode = null) {
-        await pool.query(
-            `UPDATE monitoring_settings
-             SET
-                status = $2::VARCHAR(30),
-                last_check_at = NOW(),
-
-                last_success_at = CASE
-                    WHEN $2::VARCHAR(30) = 'online'
-                    THEN NOW()
-                    ELSE last_success_at
-                END,
-
-                last_error = $3::TEXT
-
-             WHERE equipment_id = $1::BIGINT
-               AND enabled = TRUE`,
-            [
-                equipmentId,
-                status,
-                errorCode
-            ]
-        );
-    }
-
-
     async processEquipmentEvents(
         equipment,
         status,
-        observedAt
+        observedAt,
+        errorCode = null
     ) {
         try {
             const maxGapMs = Math.max(
@@ -136,10 +127,11 @@ class MonitoringScheduler {
                 ) * 3000
             );
 
-            const result = await processEquipmentObservation({
+            const result = await this.dependencies.processEquipmentObservation({
                 equipmentId: String(equipment.equipment_id),
                 status,
                 observedAt,
+                errorCode,
                 maxGapMs
             });
 
@@ -170,11 +162,15 @@ class MonitoringScheduler {
                 );
             }
 
+            return !result.skipped;
+
         } catch (error) {
             this.logError(
                 `${equipment.name} | Falha no processamento de eventos | ` +
                 `${error.code ?? 'EVENT_PROCESSING_ERROR'}`
             );
+
+            return false;
         }
     }
 
@@ -189,7 +185,7 @@ class MonitoringScheduler {
         );
 
         try {
-            const interfaces = await pool.query(`
+            const interfaces = await this.dependencies.pool.query(`
                 SELECT
                     i.id,
                     i.name,
@@ -232,16 +228,11 @@ class MonitoringScheduler {
                         String(wan.id)
                     );
 
-                    const ageMs =
-                        new Date(observedAt).getTime() -
-                        new Date(
-                            link?.collectedAt ?? NaN
-                        ).getTime();
-
-                    const fresh =
-                        Number.isFinite(ageMs) &&
-                        ageMs >= 0 &&
-                        ageMs <= maxAgeMs;
+                    const fresh = isFreshObservation(
+                        link?.interfaceObservedAt,
+                        new Date(observedAt).getTime(),
+                        maxAgeMs
+                    );
 
                     // Sem observação recente, não
                     // confirma falha nem recuperação.
@@ -257,10 +248,12 @@ class MonitoringScheduler {
                         };
 
                     const result =
-                        await processLinkObservation({
+                        await this.dependencies.processLinkObservation({
                             equipmentId,
                             link: observation,
-                            observedAt,
+                            observedAt: fresh
+                                ? link.interfaceObservedAt
+                                : observedAt,
                             options: {
                                 maxGapMs
                             }
@@ -374,10 +367,11 @@ class MonitoringScheduler {
 
         let failure = null;
         let successful = false;
+        let statusPersisted = true;
 
         if (resourceDue && this.running) {
             try {
-                const result = await collectResources(id);
+                const result = await this.dependencies.collectResources(id);
 
                 successful = true;
 
@@ -417,7 +411,7 @@ class MonitoringScheduler {
 
             } else {
                 try {
-                    const result = await collectInterfaces(id);
+                    const result = await this.dependencies.collectInterfaces(id);
 
                     successful = true;
 
@@ -455,17 +449,13 @@ class MonitoringScheduler {
 
             const observedAt = new Date().toISOString();
 
-            await this.updateStatus(
-                id,
-                status,
-                errorCode
-            );
-
-            await this.processEquipmentEvents(
-                equipment,
-                status,
-                observedAt
-            );
+            statusPersisted =
+                await this.processEquipmentEvents(
+                    equipment,
+                    status,
+                    observedAt,
+                    errorCode
+                );
         }
 
 
@@ -473,7 +463,7 @@ class MonitoringScheduler {
             let linkObservations = [];
 
             try {
-                const statusResult = await pool.query(`
+                const statusResult = await this.dependencies.pool.query(`
                     SELECT
                         status,
                         last_success_at
@@ -505,10 +495,12 @@ class MonitoringScheduler {
                     statusAgeMs <= maxStatusAgeMs;
 
                 if (
+                    !failure &&
+                    statusPersisted &&
                     settings?.status === 'online' &&
                     statusFresh
                 ) {
-                    const result = await collectLinks(id);
+                    const result = await this.dependencies.collectLinks(id);
 
                     linkObservations = result.links;
 
@@ -559,7 +551,7 @@ class MonitoringScheduler {
 
         if (wireguardDue && this.running) {
             try {
-                const statusResult = await pool.query(`
+                const statusResult = await this.dependencies.pool.query(`
                     SELECT
                         status,
                         last_success_at
@@ -590,10 +582,12 @@ class MonitoringScheduler {
                     statusAgeMs <= maxStatusAgeMs;
 
                 if (
+                    !failure &&
+                    statusPersisted &&
                     settings?.status === 'online' &&
                     statusFresh
                 ) {
-                    const result = await collectWireGuard(id);
+                    const result = await this.dependencies.collectWireGuard(id);
 
                     if (!result.skipped) {
                         this.log(
@@ -636,7 +630,7 @@ class MonitoringScheduler {
     }
 
     async tick() {
-        const equipments = await listEnabledEquipments();
+        const equipments = await this.dependencies.listEnabledEquipments();
 
         const activeIds = new Set(
             equipments.map(

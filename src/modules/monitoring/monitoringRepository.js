@@ -30,8 +30,25 @@ function validateHost(host) {
     );
 }
 
-async function saveSettings(equipmentId, data) {
+async function saveSettings(
+    equipmentId,
+    data,
+    {
+        database = pool,
+        encrypt = encryptPassword
+    } = {}
+) {
     const id = validateEquipmentId(equipmentId);
+
+    if (
+        !data ||
+        typeof data !== 'object' ||
+        Array.isArray(data)
+    ) {
+        throw new Error(
+            'Configurações de monitoramento inválidas.'
+        );
+    }
 
     const {
         enabled = false,
@@ -73,9 +90,9 @@ async function saveSettings(equipmentId, data) {
 
     const encrypted = password === undefined
         ? null
-        : encryptPassword(password);
+        : encrypt(password);
 
-    const client = await pool.connect();
+    const client = await database.connect();
 
     try {
         await client.query('BEGIN');
@@ -101,7 +118,10 @@ async function saveSettings(equipmentId, data) {
         }
 
         const currentResult = await client.query(
-            `SELECT password_ciphertext
+            `SELECT
+                password_ciphertext,
+                password_nonce,
+                password_auth_tag
              FROM monitoring_settings
              WHERE equipment_id = $1
              FOR UPDATE`,
@@ -110,10 +130,20 @@ async function saveSettings(equipmentId, data) {
 
         const current = currentResult.rows[0];
 
+        const credential = encrypted ?? {
+            ciphertext:
+                current?.password_ciphertext ?? null,
+
+            nonce:
+                current?.password_nonce ?? null,
+
+            authTag:
+                current?.password_auth_tag ?? null
+        };
+
         if (
             enabled &&
-            !encrypted &&
-            !current?.password_ciphertext
+            !credential.ciphertext
         ) {
             throw new Error(
                 'Informe a senha de monitoramento.'
@@ -138,20 +168,14 @@ async function saveSettings(equipmentId, data) {
                 rest_port = EXCLUDED.rest_port,
                 username = EXCLUDED.username,
 
-                password_ciphertext = COALESCE(
+                password_ciphertext =
                     EXCLUDED.password_ciphertext,
-                    monitoring_settings.password_ciphertext
-                ),
 
-                password_nonce = COALESCE(
+                password_nonce =
                     EXCLUDED.password_nonce,
-                    monitoring_settings.password_nonce
-                ),
 
-                password_auth_tag = COALESCE(
+                password_auth_tag =
                     EXCLUDED.password_auth_tag,
-                    monitoring_settings.password_auth_tag
-                ),
 
                 status = 'unknown',
                 last_check_at = NULL,
@@ -168,15 +192,17 @@ async function saveSettings(equipmentId, data) {
                 interface_interval_seconds,
                 link_interval_seconds,
                 wireguard_interval_seconds,
-                updated_at`,
+                updated_at,
+                (password_ciphertext IS NOT NULL)
+                    AS has_password`,
             [
                 id,
                 enabled,
                 restPort,
                 username.trim(),
-                encrypted?.ciphertext ?? null,
-                encrypted?.nonce ?? null,
-                encrypted?.authTag ?? null
+                credential.ciphertext,
+                credential.nonce,
+                credential.authTag
             ]
         );
 

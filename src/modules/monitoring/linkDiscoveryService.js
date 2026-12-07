@@ -215,12 +215,17 @@ async function discoverLinks(equipmentId) {
     const client =
         new RouterOSRestClient(credentials);
 
-    const [addresses, routes, interfaces] =
+    const [addresses, routes, interfaceObservation] =
         await Promise.all([
             client.getIpAddresses(),
             client.getRoutes(),
-            client.getInterfaces()
+            client.getInterfaces().then(items => ({
+                items,
+                observedAt: new Date().toISOString()
+            }))
         ]);
+
+    const interfaces = interfaceObservation.items;
 
     if (
         !Array.isArray(addresses) ||
@@ -250,6 +255,9 @@ async function discoverLinks(equipmentId) {
     return {
         equipmentId: id,
         discovered: links.length,
+
+        interfaceObservedAt:
+            interfaceObservation.observedAt,
 
         ready: links.filter(
             link => link.readyForProbe

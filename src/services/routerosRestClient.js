@@ -20,6 +20,37 @@ const ALLOWED_ENDPOINTS = new Set([
     '/ping'
 ]);
 
+const WIREGUARD_PROPERTIES = Object.freeze({
+    '/interface/wireguard': Object.freeze([
+        '.id',
+        'name',
+        'comment',
+        'disabled',
+        'running',
+        'mtu',
+        'listen-port',
+        'public-key'
+    ]),
+
+    '/interface/wireguard/peers': Object.freeze([
+        '.id',
+        'interface',
+        'public-key',
+        'name',
+        'comment',
+        'disabled',
+        'allowed-address',
+        'endpoint-address',
+        'endpoint-port',
+        'current-endpoint-address',
+        'current-endpoint-port',
+        'persistent-keepalive',
+        'last-handshake',
+        'rx',
+        'tx'
+    ])
+});
+
 class RouterOSRestError extends Error {
     constructor(message, code, statusCode = null) {
         super(message);
@@ -111,10 +142,17 @@ class RouterOSRestClient {
                 ? JSON.stringify(body)
                 : null;
 
+            const properties =
+                WIREGUARD_PROPERTIES[endpoint];
+
+            const requestPath = properties
+                ? `/rest${endpoint}?.proplist=${properties.join(',')}`
+                : `/rest${endpoint}`;
+
             const options = {
                 hostname: this.host,
                 port: this.port,
-                path: `/rest${endpoint}`,
+                path: requestPath,
                 method: isPing ? 'POST' : 'GET',
                 ca: this.ca,
                 rejectUnauthorized: true,
@@ -178,7 +216,31 @@ class RouterOSRestClient {
                         const body = Buffer.concat(chunks)
                             .toString('utf8');
 
-                        resolve(JSON.parse(body));
+                        const parsed = JSON.parse(body);
+
+                        if (properties) {
+                            const valid =
+                                Array.isArray(parsed) &&
+                                parsed.every(item =>
+                                    item !== null &&
+                                    typeof item === 'object' &&
+                                    !Array.isArray(item) &&
+                                    Object.keys(item).every(
+                                        key => properties.includes(key)
+                                    )
+                                );
+
+                            if (!valid) {
+                                return reject(
+                                    new RouterOSRestError(
+                                        'Resposta WireGuard fora do formato permitido.',
+                                        'INVALID_WIREGUARD_RESPONSE'
+                                    )
+                                );
+                            }
+                        }
+
+                        resolve(parsed);
                     } catch {
                         reject(
                             new RouterOSRestError(

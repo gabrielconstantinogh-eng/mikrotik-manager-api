@@ -17,6 +17,10 @@ const {
 } = require('../linkProbeService');
 
 
+const {
+    isFreshObservation
+} = require('../observationFreshness');
+
 const previousSamples = new Map();
 
 function parseCounter(value) {
@@ -86,6 +90,7 @@ async function collectLinkTraffic(equipmentId) {
             i.rx_bytes,
             i.tx_bytes,
             i.last_seen_at,
+            s.resource_interval_seconds,
             s.interface_interval_seconds,
             s.status AS equipment_status,
             s.last_success_at
@@ -132,11 +137,28 @@ async function collectLinkTraffic(equipmentId) {
         const maxSampleGap =
             link.interface_interval_seconds * 3000;
 
+        const nowMs = Date.now();
+
+        const maxStatusAgeMs = Math.max(
+            30000,
+            Math.min(
+                Number(link.resource_interval_seconds),
+                Number(link.interface_interval_seconds)
+            ) * 3000
+        );
+
         const fresh =
             link.equipment_status === 'online' &&
-            link.last_success_at !== null &&
-            Number.isFinite(timestamp) &&
-            Date.now() - timestamp <= maxAge;
+            isFreshObservation(
+                link.last_success_at,
+                nowMs,
+                maxStatusAgeMs
+            ) &&
+            isFreshObservation(
+                link.last_seen_at,
+                nowMs,
+                maxAge
+            );
 
         const operationalStatus = fresh
             ? getOperationalStatus(link)
@@ -508,6 +530,12 @@ async function collectLinks(equipmentId) {
                 probe?.packetLoss ?? null,
 
             probe,
+
+            interfaceObservedAt:
+                discovery.interfaceObservedAt,
+
+            probeObservedAt:
+                probe?.collectedAt ?? null,
 
             collectedAt:
                 new Date().toISOString()

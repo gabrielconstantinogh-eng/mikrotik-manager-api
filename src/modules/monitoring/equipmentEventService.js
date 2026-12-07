@@ -74,6 +74,7 @@ function normalizeState(row) {
 async function processEquipmentObservation({
     equipmentId,
     status,
+    errorCode = null,
     observedAt = new Date().toISOString(),
     maxGapMs = 120000
 }, database = pool) {
@@ -115,6 +116,45 @@ async function processEquipmentObservation({
             return {
                 equipmentId: id,
                 skipped: true,
+                opened,
+                resolved
+            };
+        }
+
+        const statusResult = await client.query(`
+            UPDATE monitoring_settings
+            SET
+                status = $2::VARCHAR(30),
+                last_check_at = $4::TIMESTAMPTZ,
+
+                last_success_at = CASE
+                    WHEN $2::VARCHAR(30) = 'online'
+                    THEN $4::TIMESTAMPTZ
+                    ELSE last_success_at
+                END,
+
+                last_error = $3::TEXT
+
+            WHERE equipment_id = $1::BIGINT
+              AND enabled = TRUE
+              AND (
+                  last_check_at IS NULL
+                  OR last_check_at < $4::TIMESTAMPTZ
+              )
+        `, [
+            id,
+            status,
+            errorCode,
+            observedAt
+        ]);
+
+        if (statusResult.rowCount !== 1) {
+            await client.query('ROLLBACK');
+
+            return {
+                equipmentId: id,
+                skipped: true,
+                reason: 'stale_observation',
                 opened,
                 resolved
             };

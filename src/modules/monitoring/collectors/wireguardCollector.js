@@ -9,6 +9,10 @@ const {
     getMonitoringCredentials
 } = require('../monitoringRepository');
 
+const {
+    isFreshObservation
+} = require('../observationFreshness');
+
 const HANDSHAKE_ACTIVE_SECONDS = 180;
 
 function parseBoolean(value) {
@@ -486,9 +490,17 @@ async function storePeerMetrics(
     return result.rowCount;
 }
 
-async function collectWireGuard(equipmentId) {
+async function collectWireGuard(
+    equipmentId,
+    {
+        database = pool,
+        getCredentials = getMonitoringCredentials,
+        createClient = credentials =>
+            new RouterOSRestClient(credentials)
+    } = {}
+) {
     const credentials =
-        await getMonitoringCredentials(equipmentId);
+        await getCredentials(equipmentId);
 
     if (!credentials) {
         throw new Error(
@@ -496,9 +508,7 @@ async function collectWireGuard(equipmentId) {
         );
     }
 
-    const routeros = new RouterOSRestClient(
-        credentials
-    );
+    const routeros = createClient(credentials);
 
     const rawPeers =
         await routeros.getWireGuardPeers();
@@ -532,7 +542,7 @@ async function collectWireGuard(equipmentId) {
         identities.add(identity);
     }
 
-    const client = await pool.connect();
+    const client = await database.connect();
 
     try {
         await client.query('BEGIN');
@@ -540,7 +550,8 @@ async function collectWireGuard(equipmentId) {
         const settings = await client.query(`
             SELECT
                 equipment_id,
-                wireguard_interval_seconds
+                wireguard_interval_seconds,
+                interface_interval_seconds
             FROM monitoring_settings
             WHERE equipment_id = $1
               AND enabled = TRUE
@@ -558,7 +569,7 @@ async function collectWireGuard(equipmentId) {
         }
 
         const interfaces = await client.query(`
-            SELECT id, name, disabled
+            SELECT id, name, disabled, last_seen_at
             FROM monitoring_interfaces
             WHERE equipment_id = $1
               AND present = TRUE
@@ -570,6 +581,39 @@ async function collectWireGuard(equipmentId) {
                 row => [row.name, row]
             )
         );
+
+        const maxInterfaceAgeMs =
+            Number(
+                settings.rows[0].interface_interval_seconds
+            ) * 2000;
+
+        const peerObservationMs =
+            new Date(collectedAt).getTime();
+
+        for (const peer of peers) {
+            const networkInterface =
+                interfaceMap.get(peer.interfaceName);
+
+            const fresh =
+                networkInterface &&
+                isFreshObservation(
+                    networkInterface.last_seen_at,
+                    peerObservationMs,
+                    maxInterfaceAgeMs
+                );
+
+            if (!fresh) {
+                await client.query('ROLLBACK');
+
+                return {
+                    equipmentId,
+                    skipped: true,
+                    reason: networkInterface
+                        ? 'interface_inventory_stale'
+                        : 'interface_inventory_missing'
+                };
+            }
+        }
 
         const seenIds = [];
 
