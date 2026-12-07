@@ -96,6 +96,7 @@ function createHarness(t, options = {}) {
         },
 
         listEnabledEquipments: unexpected,
+        probeAvailability: unexpected,
         collectResources: unexpected,
         collectInterfaces: unexpected,
         processEquipmentObservation: unexpected,
@@ -147,6 +148,7 @@ function createHarness(t, options = {}) {
     );
 
     Object.assign(schedule, {
+        availability: NOW,
         resources: NOW,
         interfaces: NOW,
         links: NOW,
