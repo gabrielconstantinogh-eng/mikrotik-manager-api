@@ -179,3 +179,41 @@ test('Encerramento aguarda trabalho em andamento antes de liberar o engine', asy
     assert.equal(finished, true);
     assert.equal(scheduler.inFlight.size, 0);
 });
+
+
+test('Recuperação offline antecipa hardware no próximo despacho sem duplicar a sondagem', async t => {
+    const { scheduler, schedule, observations, calls } = harness(t);
+    const offline = { ...equipment, status: 'offline' };
+    schedule.links = NOW - 30000;
+    await scheduler.monitorEquipment(offline);
+    assert.equal(observations[0].status, 'online');
+    assert.equal(schedule.resources, 0);
+    assert.equal(calls.resources, 0);
+    assert.equal(schedule.links, NOW - 30000);
+    assert.equal(scheduler.hasDueWork(equipment), true);
+    // Nesta passagem testamos somente recursos: WAN permanece agendada
+    // no cenário real, sem ter sido marcada como executada na recuperação.
+    schedule.links = NOW;
+    t.mock.timers.setTime(NOW + 2000);
+    await scheduler.monitorEquipment(equipment);
+    assert.deepEqual(calls, { probe: 1, resources: 1, interfaces: 0 });
+    assert.equal(observations.length, 2);
+    assert.equal(schedule.resources, NOW + 2000);
+});
+
+test('Recuperação já acompanhada de recursos não agenda coleta duplicada', async t => {
+    const { scheduler, schedule, calls } = harness(t);
+    schedule.resources = NOW - 60000;
+    await scheduler.monitorEquipment({ ...equipment, status: 'offline' });
+    assert.equal(schedule.resources, NOW);
+    assert.equal(calls.resources, 1);
+    assert.equal(calls.probe, 0);
+});
+
+test('Recuperação não persistida não antecipa recursos', async t => {
+    const { scheduler, schedule } = harness(t, {
+        processEquipmentObservation: async () => ({ skipped: true, opened: [], resolved: [] })
+    });
+    await scheduler.monitorEquipment({ ...equipment, status: 'offline' });
+    assert.equal(schedule.resources, NOW);
+});

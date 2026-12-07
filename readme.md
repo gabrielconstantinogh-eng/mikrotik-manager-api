@@ -2703,3 +2703,41 @@ em janela de teste e reiniciar seu serviço. Manter permissões de leitura
 dos arquivos pela conta mikrotik-api. Em caso de regressão, voltar ao
 commit anterior com os serviços pertinentes parados e reiniciar o monitor.
 O teste de carga com 100 equipamentos continua pendente.
+
+## 87. Homologação da primeira revisão e sincronização após reboot
+
+Na VPS de laboratório, a revisão f23e250 foi testada em 07/12/2026:
+277 testes enumerados, 276 aprovados, zero falhas e um ignorado (integração
+PostgreSQL descartável), duração de 7,020 s. O serviço foi reiniciado às
+22:18:22 UTC, com coleta de recursos, interfaces, WAN e WireGuard observada.
+
+| Evento | Horário UTC |
+|---|---|
+| Status online -> offline | 22:20:11.535 |
+| Incidente equipment_unreachable aberto | 22:20:33.446 |
+| Status offline -> online | 22:20:57.968 |
+| Incidente encerrado (duração registrada 46 s) | 22:21:10.337 |
+| Nova amostra de recursos | 22:21:16.355 |
+
+O instante de início do reboot e o momento exato de retorno do REST não
+foram medidos; não inferir latência absoluta de detecção desses timestamps.
+A próxima coleta de recursos ocorreu 18,387 s após o estado online.
+O desenvolvedor observou atraso na atualização visual e uptime anterior
+ao reboot até a próxima amostra. O Desktop ainda consultava a cada 30 s.
+
+A revisão seguinte antecipa recursos após uma transição persistida de
+offline para online quando ainda não houve coleta de recursos na mesma
+passagem: marca recursos como imediatamente devidos e retorna antes de
+WAN/WireGuard, mantendo seus agendamentos. O próximo despacho elegível
+recolhe hardware; o prazo depende do trabalho e das vagas disponíveis.
+Não cria uma segunda amostra no mesmo ciclo se recursos já foram
+coletados. Não antecipa em caso de persistência ignorada. A coleta
+antecipada é uma nova observação independente e pode confirmar recuperação
+mais cedo; a exigência de duas observações permanece. Não há alteração
+de esquema nem aumento da cadência periódica de escrita histórica.
+
+Foram acrescentados três testes de regressão para recuperação antecipada,
+ausência de duplicação e persistência ignorada. A suíte desta revisão e
+novo reboot controlado ainda devem ser homologados. Em paralelo o
+Desktop passa a consultar as telas de estado a cada 5 s, sem provocar
+coletas no RouterOS. O uptime permanece um valor observado, não estimado.

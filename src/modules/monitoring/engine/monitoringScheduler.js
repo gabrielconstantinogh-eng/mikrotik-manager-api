@@ -499,6 +499,16 @@ class MonitoringScheduler {
             if (statusPersisted && status !== equipment.status) {
                 this.log(`${equipment.name} | Disponibilidade: ${equipment.status ?? 'unknown'} -> ${status}`);
             }
+
+            // Recuperação identificada sem uma coleta de hardware nesta
+            // passagem: antecipar recursos e evitar esperar sondagens WAN.
+            // Mantém o lock por equipamento e o limite global de workers.
+            if (statusPersisted && status === 'online' &&
+                equipment.status === 'offline' && !resourceDue) {
+                schedule.resources = 0;
+                this.log(`${equipment.name} | Recuperação: coleta de recursos antecipada`);
+                return;
+            }
         }
 
 
