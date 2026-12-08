@@ -3078,3 +3078,13 @@ do simulador e as branches Desktop não são alteradas por este merge.
 Fonte: logs e observações fornecidos pelo desenvolvedor em 07/12/2026
 BRT (alguns logs em 08/12 UTC), revisão dos arquivos GitHub.
 Não houve execução independente de testes ou acesso SSH pelo assistente.
+
+## 98. Provisionamento automático — etapa 1 (08/12/2026)
+
+Fundação em branch feature/device-provisioning; não implantada.
+Migration 009, pool explícito vazio, reserva concorrente com proteção
+contra colisão no cadastro manual, token de uso único armazenado como
+hash, cancelamento e auditoria. Rotas administrativas opt-in com
+allowlist; ativação pública, agente WireGuard, certificados, script
+RouterOS, assistente Electron e gateway ficam para próximas etapas.
+Ver [documentação e testes](docs/provisionamento-etapa-1.md).

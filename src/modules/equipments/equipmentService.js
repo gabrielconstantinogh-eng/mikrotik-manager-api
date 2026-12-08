@@ -393,6 +393,11 @@ async function createEquipment(data, actorData) {
         return publicEquipment(created);
     } catch (error) {
         await client.query('ROLLBACK');
+        if (error.code === '23505' && error.constraint === 'equipments_provisioning_reserved_host') {
+            const conflict = new Error('Endereço reservado para provisionamento.');
+            conflict.statusCode = 409;
+            throw conflict;
+        }
         throw error;
     } finally {
         client.release();
@@ -498,6 +503,11 @@ async function updateEquipment(id, data, actorData) {
         return publicEquipment(updated);
     } catch (error) {
         await client.query('ROLLBACK');
+        if (error.code === '23505' && error.constraint === 'equipments_provisioning_reserved_host') {
+            const conflict = new Error('Endereço reservado para provisionamento.');
+            conflict.statusCode = 409;
+            throw conflict;
+        }
         throw error;
     } finally {
         client.release();
@@ -540,6 +550,11 @@ async function deleteEquipment(id, actorData) {
         return true;
     } catch (error) {
         await client.query('ROLLBACK');
+        if (error.code === '23505' && error.constraint === 'equipments_provisioning_reserved_host') {
+            const conflict = new Error('Endereço reservado para provisionamento.');
+            conflict.statusCode = 409;
+            throw conflict;
+        }
         throw error;
     } finally {
         client.release();
