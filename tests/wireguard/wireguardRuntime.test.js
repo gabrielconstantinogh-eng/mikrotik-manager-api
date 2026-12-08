@@ -7,6 +7,10 @@ const {tmpdir}=require('node:os');
 const {Client}=require('pg');
 const {createProvisioningService}=require('../../src/modules/provisioning/provisioningService');
 const {changeDesired}=require('../../src/modules/wireguard/wireguardRepository');
+const {RouterOSRestClient}=require('../../src/integrations/routeros/routerosRestClient');
+const {getMonitoringCredentials}=require('../../src/modules/monitoring/configuration/monitoringRepository');
+const {collectResources}=require('../../src/modules/monitoring/collectors/resourceCollector');
+const {once}=require('node:events');
 const root=resolve(__dirname,'../..');
 const deployment=resolve(root,'deploy/wireguard');
 const IP='/usr/sbin/ip', WG='/usr/bin/wg';
@@ -44,7 +48,7 @@ function tcp(namespace,host,port){
         host,String(port));
 }
 
-test('Runtime integrado: PostgreSQL restrito, runner real, dois handshakes e isolamento nftables',{
+test('Runtime integrado: dois handshakes, isolamento, TLS e coleta REST por socket',{
     skip:process.env.WIREGUARD_RUNTIME_TEST!=='1' && 'Execute somente no laboratório mount/net isolado',
     timeout:90000
 },async t=>{
@@ -61,10 +65,11 @@ test('Runtime integrado: PostgreSQL restrito, runner real, dois handshakes e iso
     await admin.connect();
     t.after(()=>admin.end());
     assert.equal((await admin.query("SELECT to_regclass('public.schema_migrations') AS name")).rows[0].name,null);
-    for(const file of readdirSync(resolve(root,'migrations')).filter(n=>/^00[1-9]_|^010_/.test(n)).sort()){
+    for(const file of readdirSync(resolve(root,'migrations')).filter(n=>/^00[1-9]_|^01[01]_/.test(n)).sort()){
         await admin.query(readFileSync(resolve(root,'migrations',file),'utf8'));
     }
     await admin.query(readFileSync(join(deployment,'agent-role.sql'),'utf8'));
+    await admin.query(readFileSync(join(deployment,'monitor-transport-role.sql'),'utf8'));
     const restricted=new Client({host:socket,port:5432,user:'mkm_wireguard_agent',database,connectionTimeoutMillis:3000});
     await restricted.connect();
     t.after(()=>restricted.end());
@@ -159,12 +164,77 @@ test('Runtime integrado: PostgreSQL restrito, runner real, dois handshakes e iso
     tcp('mkm-vpn',clients[0].address,8443);
     fails(()=>tcp('mkm-vpn',clients[0].address,8080));
 
+    // Stage 4: create an internal binding (public onboarding is still absent).
+    const c=clients[0];
+    await assert.rejects(admin.query("INSERT INTO equipments(name,host,username) VALUES('manual',$1,'admin')",[c.address]),{code:'23505'});
+    await assert.rejects(admin.query("INSERT INTO equipments(name,host,username,provisioning_reservation_id) VALUES('wrong','10.10.0.6','admin',$1)",[c.id]),{code:'23505'});
+    const equipment=(await admin.query("INSERT INTO equipments(name,host,username,provisioning_reservation_id) VALUES('managed',$1,'admin',$2) RETURNING id::text",[c.address,c.id])).rows[0];
+    await assert.rejects(admin.query("UPDATE equipments SET host='10.10.0.6' WHERE id=$1",[equipment.id]),{code:'23505'});
+    await assert.rejects(admin.query("UPDATE equipments SET provisioning_reservation_id=NULL WHERE id=$1",[equipment.id]),{code:'23514'});
+    await admin.query("INSERT INTO monitoring_settings(equipment_id,enabled,username,password_ciphertext,password_nonce,password_auth_tag) VALUES($1,true,'monitor',decode('01','hex'),decode(repeat('00',12),'hex'),decode(repeat('00',16),'hex'))",[equipment.id]);
+
+    // Replace the plaintext TCP fixture with a TLS-authenticated RouterOS stub.
+    const plain=children[0];
+    const ended=once(plain,'exit');
+    plain.kill('SIGTERM');await ended;
+    const keyFile=join(dir,'rest.key'),certFile=join(dir,'rest.pem');
+    cmd('/usr/bin/openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1',
+        '-subj','/CN=router-lab','-addext','subjectAltName=IP:'+c.address,
+        '-keyout',keyFile,'-out',certFile],{stdio:'ignore'});
+    const fixture=spawn(IP,['netns','exec',c.name,process.execPath,'-e',
+        "const https=require('node:https'),fs=require('node:fs');https.createServer({key:fs.readFileSync(process.argv[1]),cert:fs.readFileSync(process.argv[2])},(req,res)=>{if(req.headers.authorization!=='Basic '+Buffer.from('monitor:secret').toString('base64')){res.statusCode=401;return res.end('{}')}res.end(JSON.stringify(req.url==='/rest/system/resource'?{'cpu-load':'7',uptime:'1h'}:{name:'router-lab'}))}).listen(8443,'0.0.0.0',()=>console.log('ready'))",
+        keyFile,certFile],{stdio:['ignore','pipe','pipe']});
+    children.push(fixture);
+    await new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>reject(Error('TLS fixture timeout')),5000);
+        fixture.once('error',error=>{clearTimeout(timer);reject(error);});
+        fixture.once('exit',()=>{clearTimeout(timer);reject(Error('TLS fixture exited'));});
+        fixture.stdout.once('data',()=>{clearTimeout(timer);resolve();});
+    });
+    const brokerPath=join(dir,'rest.sock');
+    const broker=spawn(IP,['netns','exec','mkm-vpn',process.execPath,resolve(root,'scripts/monitor-transport.js')],{
+        env:{PATH:'/usr/sbin:/usr/bin:/sbin:/bin',MKM_MONITOR_TRANSPORT_ENABLED:'1',MKM_MONITOR_TRANSPORT_SOCKET:brokerPath,
+            MKM_MONITOR_DB_SOCKET:socket,MKM_MONITOR_DB_NAME:database},stdio:['ignore','pipe','pipe']
+    });
+    children.push(broker);
+    await new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>reject(Error('Broker timeout')),5000);
+        broker.once('error',error=>{clearTimeout(timer);reject(error);});
+        broker.once('exit',()=>{clearTimeout(timer);reject(Error('Broker exited'));});
+        broker.stdout.once('data',()=>{clearTimeout(timer);resolve();});
+    });
+    const transportRole=new Client({host:socket,user:'mkm_monitor_transport',database});
+    await transportRole.connect();
+    t.after(()=>transportRole.end());
+    await assert.rejects(transportRole.query('SELECT password_ciphertext FROM monitoring_settings'),{code:'42501'});
+    await assert.rejects(transportRole.query("UPDATE provisioning_wireguard_peers SET desired_state='absent'"),{code:'42501'});
+    process.env.MKM_MONITOR_TRANSPORT_ENABLED='1';
+    process.env.MKM_MONITOR_TRANSPORT_SOCKET=brokerPath;
+    t.after(()=>{delete process.env.MKM_MONITOR_TRANSPORT_ENABLED;delete process.env.MKM_MONITOR_TRANSPORT_SOCKET;});
+    const getCredentials=id=>getMonitoringCredentials(id,{database:admin,decrypt:()=> 'secret'});
+    const createClient=credentials=>new RouterOSRestClient(credentials,{ca:readFileSync(certFile)});
+    const credentials=await getCredentials(equipment.id);
+    assert.equal(credentials.transport,'isolated');
+    assert.deepEqual(await createClient(credentials).getIdentity(),{name:'router-lab'});
+    const collected=await collectResources(equipment.id,{database:pool,getCredentials,createClient});
+    assert.equal(collected.resources.cpuLoad,7);
+    assert.equal((await admin.query("SELECT count(*)::int AS count FROM monitoring_metrics WHERE equipment_id=$1 AND metric_type='cpu_load' AND value=7",[equipment.id])).rows[0].count,1);
+    await admin.query('UPDATE monitoring_settings SET enabled=false WHERE equipment_id=$1',[equipment.id]);
+    await assert.rejects(createClient(credentials).getIdentity(),{code:'MONITOR_TRANSPORT_DENIED'});
+    await admin.query('UPDATE monitoring_settings SET enabled=true WHERE equipment_id=$1',[equipment.id]);
+    await changeDesired(pool,{reservationId:c.id,actorId:'1',desired:'absent'});
+    await assert.rejects(createClient(credentials).getIdentity(),{code:'MONITOR_TRANSPORT_DENIED'});
+    // End broker before recreating the namespace; its process pins the old namespace.
+    const brokerEnded=once(broker,'exit');broker.kill('SIGTERM');await brokerEnded;
+    // Keep the existing recovery/revocation assertions: use second peer for
+    // restoration, and verify the first stays revoked.
     ip('-n','mkm-vpn','link','del','dev','mkm-hub');
     ip('netns','del','mkm-vpn');
     up(); // Fresh interface, same persistent key, no saved peers.
-    assert.equal(run().installed,2);
-    assert.deepEqual(await observed(),['installed','installed']);
-    await changeDesired(pool,{reservationId:clients[0].id,actorId:'1',desired:'absent'});
+    const restored=run();
+    assert.equal(restored.installed,1);
+    assert.equal(restored.absent,1);
+    assert.deepEqual(await observed(),['absent','installed']);
     const result=run();
     assert.equal(result.installed,1);
     assert.equal(result.absent,1);

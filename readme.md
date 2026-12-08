@@ -3132,3 +3132,12 @@ nftables, portas permitida/bloqueada, recuperação e revogação.
 Templates systemd apenas testados estaticamente; peer auth OS,
 conta/capabilities reais, boot e RouterOS ainda não homologados.
 Próximo marco recomendado: transporte interno restrito para o monitor.
+
+## 101. Provisionamento — etapa 4: transporte interno REST
+
+Migration 011 vincula equipamentos provisionados às reservas e preserva
+rota legada. Broker TCP restrito a REST 8443 por socket Unix, role
+SQL de leitura própria, TLS verificado fim a fim no cliente REST,
+sem fallback direto. Template systemd desabilitado; integração de
+laboratório ampliada para coleta real. Não implantado, testes pendentes.
+Ver [arquitetura e homologação](docs/provisionamento-etapa-4-monitoramento.md).

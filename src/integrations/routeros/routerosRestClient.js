@@ -1,6 +1,8 @@
 const https = require('node:https');
 const fs = require('node:fs');
 const net = require('node:net');
+const tls = require('node:tls');
+const { connectMonitorTunnel, destination, REST_PORT } = require('./monitorTunnel');
 
 const CA_PATH =
     '/etc/mikrotik-manager/trust/routeros-ca.crt.pem';
@@ -66,8 +68,10 @@ class RouterOSRestClient {
         host,
         port = DEFAULT_PORT,
         username,
-        password
-    }) {
+        password,
+        transport = 'legacy',
+        equipmentId
+    }, { ca } = {}) {
         if (
             !net.isIPv4(host) ||
             !host.startsWith('10.10.0.') ||
@@ -109,10 +113,24 @@ class RouterOSRestClient {
         this.username = username;
         this.password = password;
 
-        this.ca = fs.readFileSync(CA_PATH);
+        if (!['legacy', 'isolated'].includes(transport)) {
+            throw new RouterOSRestError('Transporte inválido.', 'MONITOR_TRANSPORT_CONFIG');
+        }
+        this.transport = transport;
+        if (transport === 'isolated') {
+            try {
+                destination(equipmentId, host);
+                if (port !== REST_PORT) throw new Error('port');
+            } catch {
+                throw new RouterOSRestError('Destino isolado inválido.', 'MONITOR_TRANSPORT_CONFIG');
+            }
+            this.equipmentId = equipmentId;
+        }
+
+        this.ca = ca ?? fs.readFileSync(CA_PATH);
     }
 
-    request(endpoint, body = null) {
+    async request(endpoint, body = null) {
         if (!ALLOWED_ENDPOINTS.has(endpoint)) {
             return Promise.reject(
                 new RouterOSRestError(
@@ -122,166 +140,197 @@ class RouterOSRestClient {
             );
         }
 
-        return new Promise((resolve, reject) => {
-            const authorization = Buffer.from(
-                `${this.username}:${this.password}`,
-                'utf8'
-            ).toString('base64');
-
-            const isPing = endpoint === '/ping';
-
-            if (isPing && body === null) {
-                throw new Error('Parâmetros de ping obrigatórios.');
+        // Validate before creating the socket. Legacy requests keep the existing path.
+        if ((endpoint === '/ping') !== (body !== null)) {
+            throw new Error('Corpo de requisição inválido.');
+        }
+        let tunnel, agent;
+        if (this.transport === 'isolated') {
+            if (process.env.MKM_MONITOR_TRANSPORT_ENABLED !== '1') {
+                throw new RouterOSRestError('Canal interno desabilitado.', 'MONITOR_TRANSPORT_CONFIG');
             }
-
-            if (!isPing && body !== null) {
-                throw new Error('Corpo de requisição não permitido.');
-            }
-
-            const payload = isPing
-                ? JSON.stringify(body)
-                : null;
-
-            const properties =
-                WIREGUARD_PROPERTIES[endpoint];
-
-            const requestPath = properties
-                ? `/rest${endpoint}?.proplist=${properties.join(',')}`
-                : `/rest${endpoint}`;
-
-            const options = {
-                hostname: this.host,
-                port: this.port,
-                path: requestPath,
-                method: isPing ? 'POST' : 'GET',
-                ca: this.ca,
-                rejectUnauthorized: true,
-                minVersion: 'TLSv1.2',
-                headers: {
-                    Authorization: `Basic ${authorization}`,
-                    Accept: 'application/json',
-                    ...(payload !== null ? {
-                        'Content-Type': 'application/json',
-                        'Content-Length': Buffer.byteLength(payload)
-                    } : {})
-                }
-            };
-
-            const request = https.request(options, (response) => {
-                const chunks = [];
-                let receivedBytes = 0;
-
-                response.on('data', (chunk) => {
-                    receivedBytes += chunk.length;
-
-                    if (receivedBytes > MAX_RESPONSE_SIZE) {
-                        request.destroy(
-                            new RouterOSRestError(
-                                'Resposta REST muito grande.',
-                                'RESPONSE_TOO_LARGE'
-                            )
-                        );
-                        return;
-                    }
-
-                    chunks.push(chunk);
+            try {
+                tunnel = await connectMonitorTunnel({
+                    id: this.equipmentId, host: this.host,
+                    path: process.env.MKM_MONITOR_TRANSPORT_SOCKET
                 });
+                agent = new https.Agent({ keepAlive: false, maxCachedSessions: 0 });
+                agent.createConnection = () => {
+                    const secure = tls.connect({
+                        socket: tunnel,
+                        host: this.host,
+                        ca: this.ca,
+                        rejectUnauthorized: true,
+                        minVersion: 'TLSv1.2',
+                        // IP SAN validation must refer to the router, never the Unix socket.
+                        checkServerIdentity: (_name, cert) => tls.checkServerIdentity(this.host, cert)
+                    });
+                    tunnel.resume();
+                    return secure;
+                };
+            } catch (error) {
+                tunnel?.destroy();
+                throw new RouterOSRestError('Falha no canal interno.', error.code || 'MONITOR_TRANSPORT_UNAVAILABLE');
+            }
+        }
+        try {
+            return await new Promise((resolve, reject) => {
+                const authorization = Buffer.from(
+                    `${this.username}:${this.password}`,
+                    'utf8'
+                ).toString('base64');
 
-                response.on('error', reject);
+                const isPing = endpoint === '/ping';
 
-                response.on('end', () => {
-                    const status = response.statusCode;
+                const payload = isPing
+                    ? JSON.stringify(body)
+                    : null;
 
-                    if (status === 401 || status === 403) {
-                        return reject(
-                            new RouterOSRestError(
-                                'Acesso REST não autorizado.',
-                                'AUTH_ERROR',
-                                status
-                            )
-                        );
+                const properties =
+                    WIREGUARD_PROPERTIES[endpoint];
+
+                const requestPath = properties
+                    ? `/rest${endpoint}?.proplist=${properties.join(',')}`
+                    : `/rest${endpoint}`;
+
+                const options = {
+                    hostname: this.host,
+                    port: this.port,
+                    path: requestPath,
+                    method: isPing ? 'POST' : 'GET',
+                    ca: this.ca,
+                    rejectUnauthorized: true,
+                    minVersion: 'TLSv1.2',
+                    ...(agent ? { agent } : {}),
+                    headers: {
+                        Authorization: `Basic ${authorization}`,
+                        Accept: 'application/json',
+                        ...(payload !== null ? {
+                            'Content-Type': 'application/json',
+                            'Content-Length': Buffer.byteLength(payload)
+                        } : {})
                     }
+                };
 
-                    if (status < 200 || status >= 300) {
-                        return reject(
-                            new RouterOSRestError(
-                                `RouterOS retornou HTTP ${status}.`,
-                                'HTTP_ERROR',
-                                status
-                            )
-                        );
-                    }
+                const request = https.request(options, (response) => {
+                    const chunks = [];
+                    let receivedBytes = 0;
 
-                    try {
-                        const body = Buffer.concat(chunks)
-                            .toString('utf8');
+                    response.on('data', (chunk) => {
+                        receivedBytes += chunk.length;
 
-                        const parsed = JSON.parse(body);
-
-                        if (properties) {
-                            const valid =
-                                Array.isArray(parsed) &&
-                                parsed.every(item =>
-                                    item !== null &&
-                                    typeof item === 'object' &&
-                                    !Array.isArray(item) &&
-                                    Object.keys(item).every(
-                                        key => properties.includes(key)
-                                    )
-                                );
-
-                            if (!valid) {
-                                return reject(
-                                    new RouterOSRestError(
-                                        'Resposta WireGuard fora do formato permitido.',
-                                        'INVALID_WIREGUARD_RESPONSE'
-                                    )
-                                );
-                            }
+                        if (receivedBytes > MAX_RESPONSE_SIZE) {
+                            request.destroy(
+                                new RouterOSRestError(
+                                    'Resposta REST muito grande.',
+                                    'RESPONSE_TOO_LARGE'
+                                )
+                            );
+                            return;
                         }
 
-                        resolve(parsed);
-                    } catch {
-                        reject(
-                            new RouterOSRestError(
-                                'Resposta JSON inválida.',
-                                'INVALID_JSON'
-                            )
-                        );
-                    }
+                        chunks.push(chunk);
+                    });
+
+                    response.on('error', reject);
+
+                    response.on('end', () => {
+                        const status = response.statusCode;
+
+                        if (status === 401 || status === 403) {
+                            return reject(
+                                new RouterOSRestError(
+                                    'Acesso REST não autorizado.',
+                                    'AUTH_ERROR',
+                                    status
+                                )
+                            );
+                        }
+
+                        if (status < 200 || status >= 300) {
+                            return reject(
+                                new RouterOSRestError(
+                                    `RouterOS retornou HTTP ${status}.`,
+                                    'HTTP_ERROR',
+                                    status
+                                )
+                            );
+                        }
+
+                        try {
+                            const body = Buffer.concat(chunks)
+                                .toString('utf8');
+
+                            const parsed = JSON.parse(body);
+
+                            if (properties) {
+                                const valid =
+                                    Array.isArray(parsed) &&
+                                    parsed.every(item =>
+                                        item !== null &&
+                                        typeof item === 'object' &&
+                                        !Array.isArray(item) &&
+                                        Object.keys(item).every(
+                                            key => properties.includes(key)
+                                        )
+                                    );
+
+                                if (!valid) {
+                                    return reject(
+                                        new RouterOSRestError(
+                                            'Resposta WireGuard fora do formato permitido.',
+                                            'INVALID_WIREGUARD_RESPONSE'
+                                        )
+                                    );
+                                }
+                            }
+
+                            resolve(parsed);
+                        } catch {
+                            reject(
+                                new RouterOSRestError(
+                                    'Resposta JSON inválida.',
+                                    'INVALID_JSON'
+                                )
+                            );
+                        }
+                    });
                 });
+
+                const timer = setTimeout(() => {
+                    request.destroy(
+                        new RouterOSRestError(
+                            'Tempo limite da consulta REST excedido.',
+                            'TIMEOUT'
+                        )
+                    );
+                }, REQUEST_TIMEOUT);
+
+                request.on('close', () => {
+                    clearTimeout(timer);
+                });
+
+                request.on('error', (error) => {
+                    clearTimeout(timer);
+
+                    if (error instanceof RouterOSRestError) {
+                        return reject(error);
+                    }
+
+                    reject(
+                        new RouterOSRestError(
+                            error.message,
+                            error.code || 'CONNECTION_ERROR'
+                        )
+                    );
+                });
+
+                request.end(payload ?? undefined);
             });
-
-            const timer = setTimeout(() => {
-                request.destroy(
-                    new RouterOSRestError(
-                        'Tempo limite da consulta REST excedido.',
-                        'TIMEOUT'
-                    )
-                );
-            }, REQUEST_TIMEOUT);
-
-            request.on('close', () => {
-                clearTimeout(timer);
-            });
-
-            request.on('error', (error) => {
-                clearTimeout(timer);
-
-                if (error instanceof RouterOSRestError) {
-                    return reject(error);
-                }
-
-                reject(
-                    new RouterOSRestError(
-                        error.message,
-                        error.code || 'CONNECTION_ERROR'
-                    )
-                );
-            });
-
-            request.end(payload ?? undefined);
-        });
+        } finally {
+            agent?.destroy();
+            tunnel?.destroy();
+        }
     }
 
     getResources() {

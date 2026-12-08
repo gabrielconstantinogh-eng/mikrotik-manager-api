@@ -108,7 +108,7 @@ async function saveSettings(
         }
 
         const equipmentResult = await client.query(
-            `SELECT id, host
+            `SELECT id, host, provisioning_reservation_id
              FROM equipments
              WHERE id = $1
              FOR UPDATE`,
@@ -131,6 +131,11 @@ async function saveSettings(
                 ),
                 { code: 'INVALID_MONITOR_CONFIG' }
             );
+        }
+
+        if (equipment.provisioning_reservation_id != null && restPort !== 8443) {
+            throw Object.assign(new Error('Equipamentos provisionados utilizam REST 8443.'),
+                { code: 'INVALID_MONITOR_CONFIG' });
         }
 
         const currentResult = await client.query(
@@ -322,12 +327,13 @@ async function listEnabledEquipments(equipmentId = null) {
     return result.rows;
 }
 
-async function getMonitoringCredentials(equipmentId) {
+async function getMonitoringCredentials(equipmentId, { database = pool, decrypt = decryptPassword } = {}) {
     const id = validateEquipmentId(equipmentId);
 
-    const result = await pool.query(
+    const result = await database.query(
         `SELECT
             e.host,
+            e.provisioning_reservation_id,
             m.rest_port,
             m.username,
             m.password_ciphertext,
@@ -353,7 +359,7 @@ async function getMonitoringCredentials(equipmentId) {
         );
     }
 
-    const password = decryptPassword({
+    const password = decrypt({
         ciphertext: row.password_ciphertext,
         nonce: row.password_nonce,
         authTag: row.password_auth_tag
@@ -363,7 +369,8 @@ async function getMonitoringCredentials(equipmentId) {
         host: row.host,
         port: row.rest_port,
         username: row.username,
-        password
+        password,
+        ...(row.provisioning_reservation_id != null ? { transport: 'isolated', equipmentId: id } : {})
     };
 }
 

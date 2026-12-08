@@ -1,0 +1,40 @@
+[Unit]
+Description=MikroTik Manager - canal REST interno
+BindsTo=mikrotik-wireguard-hub.service
+After=mikrotik-wireguard-hub.service postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=mkm_monitor_transport
+Group=mikrotik-api
+NetworkNamespacePath=/run/netns/mkm-vpn
+WorkingDirectory=/opt/mikrotik-manager/wireguard-agent
+EnvironmentFile=/etc/mikrotik-manager/wireguard/monitor-transport.env
+RuntimeDirectory=mkm-monitor-transport
+RuntimeDirectoryMode=0750
+ExecStart=/usr/bin/node /opt/mikrotik-manager/wireguard-agent/scripts/monitor-transport.js
+Restart=on-failure
+RestartSec=5s
+UMask=0117
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+LockPersonality=yes
+MemoryMax=128M
+CPUQuota=50%
+TasksMax=32
+UnsetEnvironment=PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGPASSWORD PGPASSFILE PGSERVICE PGSERVICEFILE PGSSLMODE NODE_OPTIONS NODE_PATH DB_PASSWORD EQUIPMENT_ENCRYPTION_KEY JWT_SECRET
+
+[Install]
+WantedBy=multi-user.target
