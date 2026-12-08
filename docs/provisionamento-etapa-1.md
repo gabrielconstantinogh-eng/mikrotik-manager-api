@@ -96,3 +96,46 @@ PostgreSQL local; resultados ainda não confirmados.
 Não usar os tokens desta etapa em roteadores: não há script operacional,
 nem endpoint de bootstrap. A implementação é uma fundação, não uma
 ativação completa e não foi implantada.
+
+## Homologação observada — 08/12/2026 (BRT)
+
+O desenvolvedor executou a revisão f9168da em worktree descartável,
+na VPS, usando npm ci e PostgreSQL 16 em Docker (0,5 vCPU, 384 MiB,
+porta dinâmica vinculada a 127.0.0.1, credencial aleatória de laboratório).
+Comando: npm test -- --test-concurrency=1, com
+PROVISIONING_TEST_DATABASE_URL apontando exclusivamente ao container
+descartável e MONITORING_TEST_DATABASE_URL desabilitada.
+
+| Indicador | Resultado |
+|---|---:|
+| Total | 308 |
+| Aprovados | 307 |
+| Falhas | 0 |
+| Cancelamentos | 0 |
+| Ignorados | 1 |
+| Duração da suíte | 8200,150624 ms |
+| Novos testes de provisionamento | 11/11 |
+| Integração real migration 009 | 519,775077 ms |
+
+Os sete testes de validação/serviço, três testes de rotas e o teste
+PostgreSQL passaram. A integração aplicou migrations 001–009 e verificou
+pool vazio, exclusão do endereço reservado .3, colisão com equipamento
+manual existente, reservas concorrentes distintas, proteção do CRUD
+por trigger, consumo concorrente do token, expiração, cancelamento,
+reuso seguro de reserva não ativada e contagem de auditoria.
+O único skip foi a integração de armazenamento da migration 008,
+não selecionada nesta rodada e já aprovada em laboratório na fase
+anterior. Não significa falha da migration 008, aplicada como pré-requisito.
+
+O npm emitiu aviso sobre scripts de instalação do argon2; não houve
+falha na suíte. Não comprova uma autenticação real com Argon2 nesta
+rodada (testes de rotas usam autenticação simulada). O laboratório
+alcançou a rotina de limpeza; a remoção individual dos recursos não
+foi verificada independentemente. Não houve implantação, aplicação de
+migration operacional, alteração de peers ou ativação de roteador.
+Fonte: saída do desenvolvedor; não execução independente pelo assistente.
+
+Fundação homologada no escopo dos testes. Próxima etapa: agente
+WireGuard de privilégio mínimo e reconciliação, inicialmente isolados.
+A validação da chave ainda é sintática; não há endpoint público,
+prova de posse, certificados, peer real, script RouterOS ou gateway.

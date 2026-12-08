@@ -3088,3 +3088,10 @@ hash, cancelamento e auditoria. Rotas administrativas opt-in com
 allowlist; ativação pública, agente WireGuard, certificados, script
 RouterOS, assistente Electron e gateway ficam para próximas etapas.
 Ver [documentação e testes](docs/provisionamento-etapa-1.md).
+
+Homologação em 08/12/2026: revisão f9168da, 308 testes, 307 aprovados,
+zero falhas/cancelamentos, um skip previsto da integração de armazenamento
+008. Todos os 11 novos testes passaram, incluindo PostgreSQL 16 real
+com migrations 001–009 e reservas concorrentes. Suíte 8,200 s;
+integração 009 519,775 ms. Ambiente descartável; não implantado.
+Próximo marco: gerenciamento seguro de peers WireGuard.
