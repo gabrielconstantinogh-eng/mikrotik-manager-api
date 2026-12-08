@@ -106,3 +106,52 @@ Homologar testes. Em seguida, preparar o serviço supervisionado
 com acesso mínimo, namespace/hub dedicado e política de isolamento,
 e o fluxo de ativação HTTPS/CSR com prova de posse. Não executar
 migration 010 na produção nesta rodada.
+
+## Homologação observada — 08/12/2026 (BRT)
+
+Revisão b4c3c5c executada pelo desenvolvedor em worktree descartável
+na VPS Ubuntu. PostgreSQL 16 descartável em Docker, limite 0,5 vCPU,
+384 MiB de RAM, porta dinâmica em localhost. Suíte sequencial com
+PROVISIONING_TEST_DATABASE_URL de laboratório; integração 008 e
+teste de kernel inicialmente desabilitados. Teste de kernel executado
+separadamente com unshare --net e WIREGUARD_TEST_NETNS=1.
+
+| Indicador | Suíte API | Kernel isolado |
+|---|---:|---:|
+| Testes | 318 | 1 |
+| Aprovados | 316 | 1 |
+| Falhas | 0 | 0 |
+| Cancelados | 0 | 0 |
+| Ignorados | 2 | 0 |
+| Duração (ms) | 8737,156958 | 314,406078 |
+
+Total de 317 testes distintos aprovados nesta rodada, dos 318
+existentes. O único não executado foi o teste de integração de
+armazenamento 008, já homologado em rodada anterior; o segundo skip
+da suíte foi executado e aprovado no namespace separado.
+Os dez novos testes passaram: oito unitários, integração PostgreSQL
+(524,717504 ms) e integração kernel (202,424478 ms).
+A migration 009 também passou novamente (493,452474 ms).
+
+PostgreSQL: migrations 001–010, persistência da intenção, exclusão
+mútua de agentes, revogação e restauração com adapter simulado.
+Kernel: interface mkm-lab real e chaves descartáveis, bloqueio de
+prefixo conflitante, instalação de peer /32, recriação da interface
+com a mesma identidade e restauração do peer, revogação preservando
+terceiro. Este teste usa repositório simulado, não estabelece
+handshake com cliente e não é uma integração ponta a ponta
+PostgreSQL–runner–kernel. A recriação da interface não equivale
+a reiniciar a VPS.
+
+O npm repetiu aviso de scripts de instalação argon2; sem falha na
+suíte, não comprova autenticação real. A rotina de limpeza foi
+alcançada. Não houve verificação independente dos recursos removidos
+ou saúde operacional posterior. Fonte: logs do desenvolvedor, sem
+execução independente pelo assistente.
+
+Núcleo do WireGuard Agent homologado no escopo acima. Próximo marco:
+serviço supervisionado com conta/role restrita, flock, hub persistente,
+isolamento de tráfego e teste integrado do runner. Não habilitar
+o agente nem migrations 009/010 no ambiente operacional ainda.
+Bootstrap, handshake, TLS, RouterOS, gateway e revogação completa
+permanecem pendentes.

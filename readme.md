@@ -3102,3 +3102,13 @@ Migration 010, estado desejado/observado persistente, adapter wg restrito,
 reconciliação de peers próprios e revogação controlada, runner opt-in.
 Sem implantação, sem endpoint público e sem alterações do hub operacional.
 Ver [arquitetura, limites e testes](docs/provisionamento-etapa-2-wireguard.md).
+
+Homologação em 08/12/2026: revisão b4c3c5c, suíte 318 testes,
+316 aprovados, zero falhas/cancelamentos, dois skips previstos,
+8,737 s. Teste kernel separado 1/1 aprovado, 314,406 ms no total.
+Dez novos testes aprovados; 317 distintos nesta rodada. Migration
+010 em PostgreSQL real (524,718 ms), kernel real em namespace
+isolado (202,424 ms de teste), sem handshake com MikroTik. As duas
+integrações usam mocks na outra fronteira; runner ponta a ponta,
+serviço supervisionado, privilégios mínimos e isolamento operacional
+permanecem pendentes. Nenhuma implantação operacional.
