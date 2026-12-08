@@ -3095,3 +3095,10 @@ zero falhas/cancelamentos, um skip previsto da integração de armazenamento
 com migrations 001–009 e reservas concorrentes. Suíte 8,200 s;
 integração 009 519,775 ms. Ambiente descartável; não implantado.
 Próximo marco: gerenciamento seguro de peers WireGuard.
+
+## 99. Provisionamento — etapa 2: WireGuard Agent
+
+Migration 010, estado desejado/observado persistente, adapter wg restrito,
+reconciliação de peers próprios e revogação controlada, runner opt-in.
+Sem implantação, sem endpoint público e sem alterações do hub operacional.
+Ver [arquitetura, limites e testes](docs/provisionamento-etapa-2-wireguard.md).
