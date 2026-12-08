@@ -1,0 +1,15 @@
+[Unit]
+Description=MikroTik Manager - hub WireGuard dedicado
+Before=mikrotik-wireguard-agent.service
+After=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+UMask=0077
+ExecStart=/bin/bash /opt/mikrotik-manager/wireguard-agent/deploy/wireguard/hub-up.sh /etc/mikrotik-manager/wireguard/hub.key /opt/mikrotik-manager/wireguard-agent/deploy/wireguard/isolation.nft
+ExecStop=/bin/bash /opt/mikrotik-manager/wireguard-agent/deploy/wireguard/hub-down.sh
+
+[Install]
+WantedBy=multi-user.target

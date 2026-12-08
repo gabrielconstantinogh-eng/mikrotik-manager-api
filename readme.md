@@ -3112,3 +3112,12 @@ isolado (202,424 ms de teste), sem handshake com MikroTik. As duas
 integrações usam mocks na outra fronteira; runner ponta a ponta,
 serviço supervisionado, privilégios mínimos e isolamento operacional
 permanecem pendentes. Nenhuma implantação operacional.
+
+## 100. Provisionamento — etapa 3: serviço supervisionado e isolamento
+
+Templates de hub e agente systemd, timer, role SQL restrita e socket Unix,
+namespace dedicado, nftables com encaminhamento bloqueado e teste integrado
+real de PostgreSQL/runner/handshakes/isolamento. Porta UDP proposta 51821,
+sem mudanças no host ou VPN atual. Ainda não implantado nem homologado.
+O monitor/gateway ainda necessita transporte interno para a rede isolada.
+Ver [arquitetura e homologação](docs/provisionamento-etapa-3-runtime.md).

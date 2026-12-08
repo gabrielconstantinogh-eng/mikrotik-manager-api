@@ -1,0 +1,174 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {execFileSync,spawn}=require('node:child_process');
+const {readlinkSync,readFileSync,readdirSync,writeFileSync,mkdtempSync,rmSync,statSync}=require('node:fs');
+const {resolve,join}=require('node:path');
+const {tmpdir}=require('node:os');
+const {Client}=require('pg');
+const {createProvisioningService}=require('../../src/modules/provisioning/provisioningService');
+const {changeDesired}=require('../../src/modules/wireguard/wireguardRepository');
+const root=resolve(__dirname,'../..');
+const deployment=resolve(root,'deploy/wireguard');
+const IP='/usr/sbin/ip', WG='/usr/bin/wg';
+const cmd=(file,args,options={})=>execFileSync(file,args,{encoding:'utf8',timeout:15000,...options});
+const ip=(...args)=>cmd(IP,args);
+const ns=(name,...args)=>ip('netns','exec',name,...args);
+const wg=(...args)=>cmd(WG,args);
+const pub=privateKey=>cmd(WG,['pubkey'],{input:privateKey}).trim();
+const ping=(name,target,count=1)=>ns(name,'ping','-n','-c',String(count),'-W','1',target);
+const fails=operation=>{
+    assert.throws(operation,error=>error.status===1);
+};
+function counter(chain){
+    const rules=JSON.parse(ns('mkm-vpn','nft','-j','list','chain','inet','mkm_isolation',chain));
+    return rules.nftables.flatMap(item=>item.rule?.expr??[])
+        .reduce((sum,expr)=>sum+(expr.counter?.packets??0),0);
+}
+function startTcp(t,namespace){
+    const child=spawn(IP,['netns','exec',namespace,process.execPath,'-e',
+        "const net=require('node:net');let n=0;for(const p of [8443,8080])net.createServer(s=>s.end('ok')).listen(p,'0.0.0.0',()=>{if(++n===2)console.log('ready')})"],
+        {stdio:['ignore','pipe','pipe']});
+    t.after(()=>{if(child.exitCode===null)child.kill('SIGTERM');});
+    return new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>reject(new Error('TCP fixture timeout')),5000);
+        child.once('error',error=>{clearTimeout(timer);reject(error);});
+        child.once('exit',code=>{clearTimeout(timer);reject(new Error('TCP fixture exited '+code));});
+        child.stdout.on('data',data=>{
+            if(data.toString().includes('ready')){clearTimeout(timer);resolve(child);}
+        });
+    });
+}
+function tcp(namespace,host,port){
+    return ns(namespace,process.execPath,'-e',
+        "const net=require('node:net');const s=net.connect(Number(process.argv[2]),process.argv[1]);s.setTimeout(1500);s.on('data',()=>{s.destroy();process.exit(0)});s.on('timeout',()=>process.exit(1));s.on('error',()=>process.exit(1));s.on('end',()=>process.exit(1));",
+        host,String(port));
+}
+
+test('Runtime integrado: PostgreSQL restrito, runner real, dois handshakes e isolamento nftables',{
+    skip:process.env.WIREGUARD_RUNTIME_TEST!=='1' && 'Execute somente no laboratório mount/net isolado',
+    timeout:90000
+},async t=>{
+    assert.notEqual(readlinkSync('/proc/self/ns/net'),readlinkSync('/proc/1/ns/net'));
+    assert.notEqual(readlinkSync('/proc/self/ns/mnt'),readlinkSync('/proc/1/ns/mnt'));
+    assert.deepEqual(JSON.parse(ip('-j','link','show')).map(i=>i.ifname),['lo']);
+    assert.equal(ip('netns','list').trim(),'');
+    assert.equal(process.getuid(),0);
+    const socket=process.env.WIREGUARD_RUNTIME_DB_SOCKET;
+    assert.match(socket,/^\/tmp\/mkm-runtime\.[A-Za-z0-9]+\/socket$/);
+    assert.ok(statSync(join(socket,'.s.PGSQL.5432')).isSocket());
+    const database='mkm_agent_runtime_test';
+    const admin=new Client({host:socket,port:5432,user:'postgres',database,connectionTimeoutMillis:3000});
+    await admin.connect();
+    t.after(()=>admin.end());
+    assert.equal((await admin.query("SELECT to_regclass('public.schema_migrations') AS name")).rows[0].name,null);
+    for(const file of readdirSync(resolve(root,'migrations')).filter(n=>/^00[1-9]_|^010_/.test(n)).sort()){
+        await admin.query(readFileSync(resolve(root,'migrations',file),'utf8'));
+    }
+    await admin.query(readFileSync(join(deployment,'agent-role.sql'),'utf8'));
+    const restricted=new Client({host:socket,port:5432,user:'mkm_wireguard_agent',database,connectionTimeoutMillis:3000});
+    await restricted.connect();
+    t.after(()=>restricted.end());
+    assert.equal((await restricted.query('SELECT current_user AS name')).rows[0].name,'mkm_wireguard_agent');
+    for(const sql of [
+        'SELECT token_hash FROM provisioning_reservations',
+        'SELECT password_hash FROM users',
+        'SELECT password_ciphertext FROM equipments',
+        'SELECT password_ciphertext FROM monitoring_settings',
+        "UPDATE provisioning_wireguard_peers SET desired_state='absent'",
+        'DELETE FROM provisioning_wireguard_peers',
+        'INSERT INTO provisioning_wireguard_peers(reservation_id) VALUES(1)'
+    ]) await assert.rejects(restricted.query(sql),{code:'42501'});
+
+    await admin.query("INSERT INTO users(username,password_hash) VALUES('operator','test-only')");
+    await admin.query("INSERT INTO provisioning_address_pool(address) VALUES('10.10.0.4'),('10.10.0.5')");
+    const pool={connect:async()=>({query:admin.query.bind(admin),release(){}})};
+    const provisioning=createProvisioningService(pool);
+    const actor={userId:'1'};
+    const dir=mkdtempSync(join(tmpdir(),'mkm-runtime-keys-'));
+    const namespaces=[];
+    const children=[];
+    t.after(()=>{
+        for(const child of children) if(child.exitCode===null)child.kill('SIGTERM');
+        for(const name of namespaces.reverse()){
+            try{ip('netns','del',name);}catch{}
+        }
+        rmSync(dir,{recursive:true,force:true});
+    });
+    const hubPrivate=wg('genkey');
+    const hubKey=join(dir,'hub.key');
+    writeFileSync(hubKey,hubPrivate,{mode:0o600});
+    const hubPublic=pub(hubPrivate);
+    function up(){
+        cmd('/bin/bash',[join(deployment,'hub-up.sh'),hubKey,join(deployment,'isolation.nft')]);
+        if(!namespaces.includes('mkm-vpn'))namespaces.push('mkm-vpn');
+    }
+    ip('link','set','lo','up');
+    up();
+    assert.equal(ns('mkm-vpn','wg','show','mkm-hub','public-key').trim(),hubPublic);
+    assert.equal(ns('mkm-vpn','sysctl','-n','net.ipv4.ip_forward').trim(),'0');
+    const clients=[];
+    for(let i=0;i<2;i++){
+        const name='mkm-client'+(i+1),iface='mkm-c'+(i+1);
+        const reservation=await provisioning.reserve({name},actor);
+        const privateKey=wg('genkey'),publicKey=pub(privateKey);
+        const file=join(dir,iface+'.key');
+        writeFileSync(file,privateKey,{mode:0o600});
+        await provisioning.acceptActivation({id:reservation.id,token:reservation.activation_token,publicKey});
+        await changeDesired(pool,{reservationId:reservation.id,actorId:'1',desired:'present'});
+        ip('netns','add',name);namespaces.push(name);
+        ip('link','add','dev',iface,'type','wireguard');
+        ip('link','set','dev',iface,'netns',name);
+        ns(name,'wg','set',iface,'private-key',file,'listen-port',String(51822+i),
+            'peer',hubPublic,'allowed-ips','10.10.0.0/24','endpoint','127.0.0.1:51821','persistent-keepalive','1');
+        ip('-n',name,'address','add',reservation.address+'/24','dev',iface);
+        ip('-n',name,'link','set','lo','up');
+        ip('-n',name,'link','set','dev',iface,'up');
+        clients.push({name,iface,publicKey,...reservation});
+    }
+    const run=()=>{
+        const environment={PATH:'/usr/sbin:/usr/bin:/sbin:/bin',LC_ALL:'C',
+            WIREGUARD_AGENT_ENABLED:'1',WIREGUARD_AGENT_INTERFACE:'mkm-hub',
+            WIREGUARD_AGENT_HUB_PUBLIC_KEY:hubPublic,WIREGUARD_AGENT_DB_SOCKET:socket,
+            WIREGUARD_AGENT_DB_NAME:database,WIREGUARD_AGENT_DB_PORT:'5432'};
+        return JSON.parse(cmd(IP,['netns','exec','mkm-vpn','/usr/bin/flock','-n',join(dir,'agent.lock'),
+            process.execPath,resolve(root,'scripts/wireguard-agent.js')],{env:environment}).trim());
+    };
+    assert.equal(run().installed,2);
+    assert.equal(run().installed,2);
+    const observed=async()=>(await admin.query('SELECT observed_state FROM provisioning_wireguard_peers ORDER BY reservation_id')).rows.map(r=>r.observed_state);
+    assert.deepEqual(await observed(),['installed','installed']);
+
+    // Each client initiates a real encrypted handshake, but cannot initiate input.
+    for(const client of clients){
+        fails(()=>ping(client.name,'10.10.0.1'));
+        ping('mkm-vpn',client.address,10);
+        assert.match(ns(client.name,'wg','show',client.iface,'latest-handshakes'),/\s[1-9]\d*\s*$/);
+    }
+    const inputBefore=counter('input');
+    fails(()=>ping(clients[0].name,'10.10.0.1'));
+    assert.ok(counter('input')>inputBefore);
+    // Prove the nft forward rule itself, independently of sysctl.
+    ns('mkm-vpn','sysctl','-qw','net.ipv4.ip_forward=1');
+    const before=counter('forward');
+    fails(()=>ping(clients[0].name,clients[1].address));
+    assert.ok(counter('forward')>before);
+    fails(()=>ping(clients[1].name,clients[0].address));
+    ns('mkm-vpn','sysctl','-qw','net.ipv4.ip_forward=0');
+    children.push(await startTcp(t,clients[0].name));
+    tcp(clients[0].name,'127.0.0.1',8080); // Service is genuinely listening.
+    tcp('mkm-vpn',clients[0].address,8443);
+    fails(()=>tcp('mkm-vpn',clients[0].address,8080));
+
+    ip('-n','mkm-vpn','link','del','dev','mkm-hub');
+    ip('netns','del','mkm-vpn');
+    up(); // Fresh interface, same persistent key, no saved peers.
+    assert.equal(run().installed,2);
+    assert.deepEqual(await observed(),['installed','installed']);
+    await changeDesired(pool,{reservationId:clients[0].id,actorId:'1',desired:'absent'});
+    const result=run();
+    assert.equal(result.installed,1);
+    assert.equal(result.absent,1);
+    assert.deepEqual(await observed(),['absent','installed']);
+    const remaining=ns('mkm-vpn','wg','show','mkm-hub','peers').trim();
+    assert.equal(remaining,clients[1].publicKey);
+});

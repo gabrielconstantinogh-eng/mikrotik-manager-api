@@ -1,0 +1,11 @@
+[Unit]
+Description=MikroTik Manager - reconciliação periódica WireGuard
+
+[Timer]
+OnBootSec=15s
+OnUnitInactiveSec=10s
+AccuracySec=1s
+Unit=mikrotik-wireguard-agent.service
+
+[Install]
+WantedBy=timers.target
