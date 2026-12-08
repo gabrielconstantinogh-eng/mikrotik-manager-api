@@ -129,3 +129,68 @@ e rota do monitor/gateway, porta UDP pública dedicada e firewall host,
 isolamento e segurança no RouterOS, reserva/revogação ponta a ponta,
 emissão/renovação TLS e bootstrap. Não aplicar migrations 009/010
 nem instalar/ativar serviço no ambiente operacional nesta rodada.
+
+## Homologação observada — 08/12/2026 (BRT)
+
+Revisão 454458c executada pelo desenvolvedor na VPS Ubuntu 24.04.5
+LTS, kernel 6.8.0-151-generic. Worktree descartável, PostgreSQL 16
+Docker, 0,5 vCPU, 384 MiB, socket Unix e porta dinâmica localhost.
+Suíte sequencial, teste kernel em unshare --net e teste runtime
+com namespaces de montagem/rede separados.
+
+| Indicador | Suíte API | Kernel isolado | Runtime integrado |
+|---|---:|---:|---:|
+| Testes | 321 | 1 | 1 |
+| Aprovados | 318 | 1 | 1 |
+| Falhas | 0 | 0 | 0 |
+| Cancelamentos | 0 | 0 | 0 |
+| Ignorados | 3 | 0 | 0 |
+| Duração (ms) | 9350,057985 | 317,619598 | 26654,057918 |
+
+320 testes distintos aprovados nesta rodada, dos 321 existentes.
+Único não executado: integração de armazenamento 008, homologada
+anteriormente. Os demais skips da suíte foram executados em separado.
+Os três novos testes passaram, incluindo runtime integrado
+(26520,882503 ms de teste). Migration 009: 515,160321 ms;
+migration 010: 541,605254 ms; kernel: 190,753312 ms.
+
+O runtime confirmou migrations 001–010, role SQL restrita (sete
+operações proibidas recusadas), runner real com flock e PostgreSQL,
+instalação idempotente de dois peers, dois handshakes reais com
+clientes Linux, ping hub->clientes, bloqueio cliente->hub comprovado
+por contador nft, bloqueio lateral nos dois sentidos (com forwarding
+IPv4 temporariamente habilitado e contador forward verificado),
+TCP 8443 permitido e TCP 8080 bloqueado apesar de serviço ouvindo,
+recriação do namespace/hub com mesma chave e restauração dos peers,
+revogação de um peer preservando o outro no kernel.
+
+Quatro mensagens "ping: sendmsg: Destination address required"
+apareceram antes do sucesso do runtime. Compatíveis com endpoint
+ainda não aprendido durante o estabelecimento inicial; o log não
+permite atribuir cada mensagem a uma tentativa específica.
+As asserções de handshake, ping e contadores passaram. Não há
+evidência de falha residual neste ensaio. O aviso npm sobre
+install-scripts do argon2 persistiu; autenticação real da API
+com Argon2 não foi validada nesta rodada.
+
+A rotina de limpeza foi alcançada (tempo total informado: 43s);
+não houve inspeção independente dos recursos removidos ou da
+saúde posterior da produção. Fonte: logs do desenvolvedor.
+Nenhuma implantação operacional nesta rodada.
+
+Homologação aprovada no escopo do laboratório. Os templates systemd
+foram verificados por teste estático, não executados como unidades
+reais. Runtime usa runner como root em namespace descartável,
+autenticação local trust no PostgreSQL descartável e role SQL
+restrita: não comprova autenticação peer OS, conta/capabilities
+systemd reais, timer, boot completo ou isolamento diante de
+comprometimento do agente. Não é teste RouterOS nem TLS.
+Não aplicar migrations 009/010 na produção ou abrir UDP 51821
+até preparar implantação controlada e validações restantes.
+
+Próximo marco recomendado: canal interno restrito para o
+Monitoring Engine alcançar os equipamentos do namespace mkm-vpn,
+mantendo a rota legada e evitando proxy arbitrário, com validação
+de identidade TLS fim a fim. Depois, certificados, bootstrap
+RouterOS e gateway administrativo. A homologação real das unidades
+systemd e da autenticação peer continua como requisito pré-deploy.

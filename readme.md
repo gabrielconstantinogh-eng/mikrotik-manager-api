@@ -3118,6 +3118,17 @@ permanecem pendentes. Nenhuma implantação operacional.
 Templates de hub e agente systemd, timer, role SQL restrita e socket Unix,
 namespace dedicado, nftables com encaminhamento bloqueado e teste integrado
 real de PostgreSQL/runner/handshakes/isolamento. Porta UDP proposta 51821,
-sem mudanças no host ou VPN atual. Ainda não implantado nem homologado.
+sem mudanças no host ou VPN atual. Laboratório homologado; implantação
+operacional e execução real das unidades systemd ainda pendentes.
 O monitor/gateway ainda necessita transporte interno para a rede isolada.
 Ver [arquitetura e homologação](docs/provisionamento-etapa-3-runtime.md).
+
+Homologação 08/12/2026: revisão 454458c, 321 testes, 318 aprovados
+na suíte (9,350 s), zero falhas/cancelamentos, três skips previstos.
+Kernel isolado e runtime integrado aprovados separadamente (1/1 cada).
+320 testes distintos aprovados nesta rodada, incluindo três novos.
+Runtime PostgreSQL/runner/WireGuard real: dois handshakes, isolamento
+nftables, portas permitida/bloqueada, recuperação e revogação.
+Templates systemd apenas testados estaticamente; peer auth OS,
+conta/capabilities reais, boot e RouterOS ainda não homologados.
+Próximo marco recomendado: transporte interno restrito para o monitor.
