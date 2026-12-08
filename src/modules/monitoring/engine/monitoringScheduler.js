@@ -42,12 +42,12 @@ const {
 
 const { probeAvailability } = require('./availabilityProbe');
 
-const TICK_INTERVAL_MS = 2000;
+const { readEngineConfig, nextAnchor } = require('./engineConfig');
 const AVAILABILITY_INTERVAL_MS = 10000;
-const MAX_CONCURRENT_EQUIPMENTS = 3;
 
 class MonitoringScheduler {
-    constructor(dependencies = {}) {
+    constructor(dependencies = {}, config = readEngineConfig()) {
+        this.config = config;
         this.dependencies = {
             pool,
             acquireMonitoringLock,
@@ -408,6 +408,7 @@ class MonitoringScheduler {
         }
 
         if (resourceDue && this.running) {
+            const started = Date.now();
             try {
                 const result = await this.dependencies.collectResources(id);
 
@@ -429,7 +430,7 @@ class MonitoringScheduler {
                 );
 
             } finally {
-                schedule.resources = Date.now();
+                schedule.resources = nextAnchor(started, Date.now(), resourceInterval, this.config.startCadence);
             }
         }
 
@@ -448,6 +449,7 @@ class MonitoringScheduler {
                 schedule.interfaces = Date.now();
 
             } else {
+                const started = Date.now();
                 try {
                     const result = await this.dependencies.collectInterfaces(id);
 
@@ -468,7 +470,7 @@ class MonitoringScheduler {
                     );
 
                 } finally {
-                    schedule.interfaces = Date.now();
+                    schedule.interfaces = nextAnchor(started, Date.now(), interfaceInterval, this.config.startCadence);
                 }
             }
         }
@@ -513,6 +515,7 @@ class MonitoringScheduler {
 
 
         if (linksDue && this.running) {
+            const started = Date.now();
             let linkObservations = [];
 
             try {
@@ -589,7 +592,7 @@ class MonitoringScheduler {
                     linkObservations
                 );
 
-                schedule.links = Date.now();
+                schedule.links = nextAnchor(started, Date.now(), Number(equipment.link_interval_seconds) * 1000, this.config.startCadence);
             }
 
         } else if (failure && this.running) {
@@ -603,6 +606,7 @@ class MonitoringScheduler {
         }
 
         if (wireguardDue && this.running) {
+            const started = Date.now();
             try {
                 const statusResult = await this.dependencies.pool.query(`
                     SELECT
@@ -677,7 +681,7 @@ class MonitoringScheduler {
                 );
 
             } finally {
-                schedule.wireguard = Date.now();
+                schedule.wireguard = nextAnchor(started, Date.now(), wireguardInterval, this.config.startCadence);
             }
         }
     }
@@ -766,10 +770,10 @@ class MonitoringScheduler {
         );
 
         // A fila é reavaliada sem aguardar os equipamentos lentos.
-        // Ainda existe exclusividade por equipamento e limite global
-        // de três, para não saturar as dez conexões do pool.
+        // A exclusividade por equipamento continua; o limite global
+        // é validado em relação ao tamanho do pool.
         for (const equipment of candidates) {
-            if (!this.running || this.inFlight.size >= MAX_CONCURRENT_EQUIPMENTS) break;
+            if (!this.running || this.inFlight.size >= this.config.workers) break;
             const id = String(equipment.equipment_id);
             this.lastDispatch.set(id, now);
             const work = Promise.resolve()
@@ -804,7 +808,7 @@ class MonitoringScheduler {
             if (this.running) {
                 this.timer = setTimeout(
                     () => this.runTick(),
-                    TICK_INTERVAL_MS
+                    this.config.tickMs
                 );
             }
         }
@@ -818,11 +822,11 @@ class MonitoringScheduler {
         this.running = true;
 
         this.log('Monitoring Scheduler iniciado.');
-        this.log('Disponibilidade: alvo de 10s; despacho a cada 2s.');
+        this.log(`Disponibilidade: alvo de 10s; despacho a cada ${this.config.tickMs}ms.`);
 
         this.log(
             `Concorrência máxima: ` +
-            `${MAX_CONCURRENT_EQUIPMENTS} equipamentos.`
+            `${this.config.workers} equipamentos.`
         );
 
         this.runTick();

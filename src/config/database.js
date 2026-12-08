@@ -1,4 +1,5 @@
 const pg = require('pg');
+const { readPoolMax } = require('../modules/monitoring/engine/engineConfig');
 
 const pool = new pg.Pool({
     host: process.env.DB_HOST,
@@ -7,7 +8,7 @@ const pool = new pg.Pool({
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
 
-    max: 10,
+    max: readPoolMax(),
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 5000
 });

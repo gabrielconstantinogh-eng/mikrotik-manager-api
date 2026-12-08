@@ -1,3 +1,5 @@
+const { readEngineConfig } = require('../engine/engineConfig');
+
 const PROBE_TARGETS = [
     '8.8.8.8',
     '1.1.1.1'
@@ -139,19 +141,17 @@ async function probeTarget(
 
 async function probeLink(
     client,
-    { interfaceName, sourceAddress }
+    { interfaceName, sourceAddress },
+    { parallel = readEngineConfig().pingParallel } = {}
 ) {
+    // No máximo dois destinos simultâneos por equipamento; as WANs
+    // continuam sequenciais. Cada falha é tratada pelo probeTarget.
+    const run = address => probeTarget(client, address, interfaceName, sourceAddress);
     const probes = [];
-
-    for (const address of PROBE_TARGETS) {
-        const result = await probeTarget(
-            client,
-            address,
-            interfaceName,
-            sourceAddress
-        );
-
-        probes.push(result);
+    if (parallel) {
+        probes.push(...await Promise.all(PROBE_TARGETS.map(run)));
+    } else {
+        for (const address of PROBE_TARGETS) probes.push(await run(address));
     }
 
     const validProbes = probes.filter(
