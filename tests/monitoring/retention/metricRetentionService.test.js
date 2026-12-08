@@ -555,61 +555,58 @@ test('Falha na agregação executa rollback e libera lock', async () => {
 
     assert.equal(state.released, true);
     assert.equal(state.discarded, true);
+});
 
+test('Agregação bruta inclui identidade do peer', () => {
+    const sql = buildRollupQuery('raw');
 
-    test('Agregação bruta inclui identidade do peer', () => {
-        const sql = buildRollupQuery('raw');
-    
-        assert.match(sql, /peer_rollups AS/i);
-    
+    assert.match(sql, /peer_rollups AS/i);
+
+    assert.match(
+        sql,
+        /GROUP BY\s+equipment_id,\s+interface_id,\s+peer_id/i
+    );
+});
+
+test('Agregação horária preserva identidade do peer', () => {
+    const sql = buildRollupQuery('fiveMinute');
+
+    assert.match(sql, /peer_rollups AS/i);
+
+    assert.match(
+        sql,
+        /GROUP BY\s+equipment_id,\s+interface_id,\s+peer_id/i
+    );
+
+    assert.match(
+        sql,
+        /SUM\(sample_count\)/i
+    );
+});
+
+test('Agregação separa interfaces e peers', () => {
+    for (const source of ['raw', 'fiveMinute']) {
+        const sql = buildRollupQuery(source);
+
         assert.match(
             sql,
-            /GROUP BY\s+equipment_id,\s+interface_id,\s+peer_id/i
+            /WHERE interface_id IS NOT NULL AND peer_id IS NULL/i
         );
-    });
-    
-    test('Agregação horária preserva identidade do peer', () => {
-        const sql = buildRollupQuery('fiveMinute');
-    
-        assert.match(sql, /peer_rollups AS/i);
-    
-        assert.match(
-            sql,
-            /GROUP BY\s+equipment_id,\s+interface_id,\s+peer_id/i
-        );
-    
-        assert.match(
-            sql,
-            /SUM\(sample_count\)/i
-        );
-    });
-    
-    test('Agregação separa interfaces e peers', () => {
-        for (const source of ['raw', 'fiveMinute']) {
-            const sql = buildRollupQuery(source);
-    
-            assert.match(
-                sql,
-                /WHERE interface_id IS NOT NULL AND peer_id IS NULL/i
-            );
-    
-            assert.match(
-                sql,
-                /WHERE peer_id IS NOT NULL/i
-            );
-    
-            assert.match(
-                sql,
-                /ON CONFLICT\s*\(\s*equipment_id,\s*interface_id,\s*peer_id,/i
-            );
-        }
-    });
-    
-    test('Rejeita origem de agregação desconhecida', () => {
-        assert.throws(() => {
-            buildRollupQuery('invalid');
-        });
-    });
-    
 
+        assert.match(
+            sql,
+            /WHERE peer_id IS NOT NULL/i
+        );
+
+        assert.match(
+            sql,
+            /ON CONFLICT\s*\(\s*equipment_id,\s*interface_id,\s*peer_id,/i
+        );
+    }
+});
+
+test('Rejeita origem de agregação desconhecida', () => {
+    assert.throws(() => {
+        buildRollupQuery('invalid');
+    });
 });

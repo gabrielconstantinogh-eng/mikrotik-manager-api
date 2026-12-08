@@ -405,29 +405,27 @@ test('Encaminha interface e endereço de origem', async () => {
         address: '1.1.1.1',
         ...LINK_CONFIG
     });
+});
 
-
-    test('Rejeita contadores nulos, vazios ou booleanos', () => {
-        for (const value of [
-            null,
-            undefined,
-            '',
-            ' ',
-            false,
-            true,
-            [],
-            {},
-            '0x0'
-        ]) {
-            assert.throws(() => {
-                parsePingResponse([
-                    {
-                        sent: '3',
-                        received: value
-                    }
-                ]);
-            });
-        }
-    });    
-
+test('Rejeita contadores nulos, vazios ou booleanos', () => {
+    for (const value of [
+        null,
+        undefined,
+        '',
+        ' ',
+        false,
+        true,
+        [],
+        {},
+        '0x0'
+    ]) {
+        assert.throws(() => {
+            parsePingResponse([
+                {
+                    sent: '3',
+                    received: value
+                }
+            ]);
+        });
+    }
 });

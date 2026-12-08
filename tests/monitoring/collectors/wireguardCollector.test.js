@@ -348,77 +348,75 @@ test('Rejeita timestamp de observação inválido', () => {
             'invalid'
         );
     });
+});
 
+test('Calcula taxa WireGuard em bits por segundo', () => {
+    assert.equal(
+        calculateRate('1000', '7000', 60),
+        800
+    );
+});
 
-    test('Calcula taxa WireGuard em bits por segundo', () => {
-        assert.equal(
-            calculateRate('1000', '7000', 60),
-            800
-        );
-    });
-    
-    test('Preserva taxa zero quando não existe tráfego', () => {
-        assert.equal(
-            calculateRate('1000', '1000', 60),
-            0
-        );
-    });
-    
-    test('Descarta taxa após reinício do contador', () => {
-        assert.equal(
-            calculateRate('7000', '1000', 60),
-            null
-        );
-    });
-    
-    test('Calcula diferenças entre contadores de 64 bits', () => {
-        assert.equal(
-            calculateRate(
-                '18446744073709550000',
-                '18446744073709550600',
-                60
-            ),
-            80
-        );
-    });
-    
-    test('Descarta taxa sem observação anterior', () => {
-        assert.equal(
-            calculateRate(null, '1000', 60),
-            null
-        );
-    });
-    
-    test('Descarta intervalos inválidos', () => {
-        for (const elapsed of [
-            0, -1, NaN, Infinity, null
-        ]) {
-            assert.equal(
-                calculateRate('1000', '7000', elapsed),
-                null
-            );
-        }
-    });
-    
-    test('Descarta observações excessivamente antigas', () => {
-        assert.equal(
-            calculateRate('1000', '7000', 181),
-            null
-        );
-    });
-    
-    test('Respeita intervalo máximo personalizado', () => {
-        assert.equal(
-            calculateRate('1000', '7000', 91, 90),
-            null
-        );
-    });
-    
-    test('Utiliza intervalo fracionário real', () => {
-        assert.equal(
-            calculateRate('1000', '2000', 2.5),
-            3200
-        );
-    });    
+test('Preserva taxa zero quando não existe tráfego', () => {
+    assert.equal(
+        calculateRate('1000', '1000', 60),
+        0
+    );
+});
 
+test('Descarta taxa após reinício do contador', () => {
+    assert.equal(
+        calculateRate('7000', '1000', 60),
+        null
+    );
+});
+
+test('Calcula diferenças entre contadores de 64 bits', () => {
+    assert.equal(
+        calculateRate(
+            '18446744073709550000',
+            '18446744073709550600',
+            60
+        ),
+        80
+    );
+});
+
+test('Descarta taxa sem observação anterior', () => {
+    assert.equal(
+        calculateRate(null, '1000', 60),
+        null
+    );
+});
+
+test('Descarta intervalos inválidos', () => {
+    for (const elapsed of [
+        0, -1, NaN, Infinity, null
+    ]) {
+        assert.equal(
+            calculateRate('1000', '7000', elapsed),
+            null
+        );
+    }
+});
+
+test('Descarta observações excessivamente antigas', () => {
+    assert.equal(
+        calculateRate('1000', '7000', 181),
+        null
+    );
+});
+
+test('Respeita intervalo máximo personalizado', () => {
+    assert.equal(
+        calculateRate('1000', '7000', 91, 90),
+        null
+    );
+});
+
+test('Utiliza intervalo fracionário real', () => {
+    assert.equal(
+        calculateRate('1000', '2000', 2.5),
+        3200
+    );
 });
