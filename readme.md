@@ -3,7 +3,7 @@
 > Documentação operacional da preparação da VPS, instalação e publicação da API, banco de dados, HTTPS e renovação automática de certificados.
 >
 > **Implantação inicial:** 29/11/2026  
-> **Última atualização:** 07/12/2026 — homologação da disponibilidade e sincronização (UTC−3)  
+> **Última atualização:** 07/12/2026 — consolidação de throughput, resiliência e retenção (UTC−3)  
 > **Servidor:** Ubuntu 24.04  
 > **IP público:** `162.35.42.197`  
 > **Diretório da API:** `/opt/mikrotik-manager/api`  
@@ -2830,3 +2830,251 @@ O próximo marco permanece o simulador isolado e o benchmark de capacidade.
 A latência sob carga e a capacidade para 100 equipamentos não estão
 comprovadas. Evidências fornecidas pelo desenvolvedor; não houve execução
 independente na VPS pelo assistente.
+
+---
+
+# Parte IX — Throughput, simulador e consolidação da API (07/12/2026)
+
+## 90. Escopo e rastreabilidade
+
+A fase sucede a homologação da disponibilidade e da migration 008.
+O objetivo é reduzir a espera do Scheduler e o custo de sessões PostgreSQL
+sem aumentar os intervalos periódicos de coleta ou enfraquecer os locks.
+A versão de referência é 2d6cbb5914f43f465f800abe23cf443861749c4c.
+
+| Revisão da API | Conteúdo |
+|---|---|
+| 058663b0f0015d4fb6cfd8e9a02400c32b452184 | Throughput V1: configuração, cadência e sondagens paralelas |
+| 51d20adedba4dfe5c7925dcb5448c4a11b842c25 | Throughput V2: reutilização segura e instrumentação de locks |
+| ecaf5bd937258a5f096abf6beeeaac982ac6a946 | Correção da estrutura de testes preexistentes |
+
+A branch feature/monitoring-throughput contém essas três revisões.
+Não há migration 009, alterações de dependências ou contratos HTTP novos
+nesta fase. O Electron não precisa ser atualizado para consumir a API.
+
+O [repositório do simulador](https://github.com/gabrielconstantinogh-eng/mikrotik-manager-simulator)
+mantém a implementação e os relatórios na branch feature/simulator-core,
+revisão 0ab293c217463b4bf635ca20627013308afa58fb. O laboratório usou
+Docker em rede none, PostgreSQL descartável, Node 22, identidade TLS
+sintética, sem montar volumes ou credenciais operacionais. A VPS
+operacional tem um núcleo lógico e aproximadamente 1,9 GiB de RAM.
+Os limites usuais do laboratório foram 0,5 vCPU, 768 MiB, sem swap
+adicional e 128 PIDs. Simulador, Engine, banco e leitores compartilham
+esses limites. Não é uma medição isolada da API HTTP nem da VPN real.
+
+## 91. Configuração e mudanças do Engine
+
+As opções são opt-in, lidas do ambiente do processo. Sem defini-las,
+os parâmetros do Engine e do pool preservam a configuração anterior.
+A instrumentação e a confirmação de liberação de locks também existem
+no código novo quando o reuso está desativado.
+
+| Variável | Padrão | Faixa aceita | Perfil experimental |
+|---|---:|---:|---:|
+| DB_POOL_MAX | 10 | 10–40 | 32 |
+| MONITORING_WORKERS | 3 | 1–12 | 12 |
+| MONITORING_TICK_MS | 2000 | 250–5000 | 250 |
+| MONITORING_START_CADENCE | 0 | 0 ou 1 | 1 |
+| MONITORING_PARALLEL_PING | 0 | 0 ou 1 | 1 |
+| MONITORING_REUSE_LOCK_CONNECTIONS | 0 | 0 ou 1 | 1 |
+
+Valores inválidos são rejeitados. O pool deve ter pelo menos
+2 * workers + 4 conexões: lock global, lock por equipamento,
+conexão adicional por worker para transações e três vagas de margem.
+Cada processo tem seu próprio pool; conferir o limite global do servidor
+PostgreSQL e os outros serviços antes de aumentar DB_POOL_MAX.
+
+A agenda de recursos, interfaces, WAN e WG pode usar a referência do
+início da coleta, sem adicionar sistematicamente a duração ao intervalo.
+Uma coleta prolongada tem espera mínima de até 500 ms após terminar.
+Não se trata de deadlines absolutos, nem de catch-up ilimitado.
+A disponibilidade continua compartilhando o worker e lock com as demais
+coletas, com alvo de 10 s. A prioridade de recuperação do capítulo 87
+permanece. O paralelismo opcional executa os dois destinos de ping de
+uma WAN juntos; as WANs continuam sequenciais dentro do equipamento.
+Não há mudança de timeout, segurança TLS ou política 2/30/365 dias.
+
+O reuso de sessões de lock de equipamento (chaves negativas) só ocorre
+após pg_advisory_unlock retornar true e pg_locks confirmar ausência de
+advisory locks concedidos na sessão. Sessões em estado incerto, erro,
+lock ocupado, perda ou lock residual são descartadas. O lock global
+continua dedicado e descartável. getLockStats fornece contadores
+cumulativos e tempos de aquisição/liberação; connectCount representa
+empréstimos, não novas conexões físicas. O benchmark registra também
+eventos connect/remove do pg.Pool. Ver
+[configuração de throughput](docs/monitoring-throughput.md) e
+[reutilização de locks](docs/monitoring-lock-reuse.md).
+
+## 92. Benchmarks de referência e otimização
+
+Ensaios saudáveis com duas WANs e cinco peers por equipamento,
+80 ms de atraso REST sintético e 750 ms adicionais nas respostas ping.
+Três leitores do overview; duração nominal de 180 s para 10 MKs e
+300 s para 25/100 MKs. V1 e V2 usam os parâmetros experimentais da
+seção 91, com reuso desabilitado na V1 e habilitado na V2.
+
+| Cenário | Métricas | Hardware P95 (s) | WAN P95 (s) | WG P95 (s) | CPU aproximada |
+|---|---:|---:|---:|---:|---:|
+| Original 10 MKs | 1.066 | 68,05 | 39,92 | 66,39 | 6,7% |
+| Original 25 MKs | 3.402 | 82,07 | 51,99 | 83,98 | 7,2% |
+| Original 100 MKs | 5.030 | 136,17 | 136,22 | 136,21 | 8,5% |
+| V1 100 MKs, 0,5 vCPU | 19.748 | 66,68 | 37,35 | 72,05 | 43,1% |
+| V1 100 MKs, 0,75 vCPU | 20.036 | 62,23 | 34,04 | 66,41 | 45,2% |
+| V2 100 MKs, 0,5 vCPU | 20.148 | 61,17 | 32,42 | 65,43 | 27,4% |
+
+CPU aproximada = tempo acumulado de CPU do cgroup dividido pela duração
+reportada pelo runner, incluindo custo de inicialização; não é a CPU
+total da VPS. O original subcoletou, portanto a CPU baixa não comprova
+capacidade. As durações efetivas variam. Em V1 0,75 vCPU houve relato de
+uma atualização indisponível da página Minha VPS, sem causa confirmada.
+Não aumentar a cota do laboratório no host operacional indiscriminadamente.
+
+Na V2, o P95 WAN caiu 76,2% frente ao original de 100 equipamentos;
+o volume cresceu aproximadamente 4 vezes. Frente à V1 com a mesma cota,
+a CPU média estimada caiu 36,4%, e P95 de leitura caiu de 191,49 para
+75,02 ms. Pico de RAM V2 268,13 MiB. Foram 4.124 aquisições, 4.123
+devoluções ao pool e 34 novas conexões físicas no benchmark antes da
+liberação final do lock global. Zero perdas ou erros de locks.
+Não houve erros de coleta/leitura ou OOM nos ensaios saudáveis.
+100 estados efetivos online nas duas últimas amostras V2.
+
+## 93. Latência, topologia e resiliência
+
+| Cenário V2, 100 MKs | 20 ms | 80 ms | 135 ms | Filiais, 135 ms | Falhas, filiais |
+|---|---:|---:|---:|---:|---:|
+| Métricas | 20.268 | 20.148 | 20.064 | 19.139 | 22.924 |
+| Hardware P95 (s) | 60,67 | 61,17 | 61,39 | 68,38 | 69,50 |
+| WAN P95 (s) | 32,55 | 32,42 | 33,19 | 35,62 | 36,04 |
+| WG P95 (s) | 64,11 | 65,43 | 65,88 | 68,22 | 70,86 |
+| Idade máxima status na última amostra ativa (s) | 9,91 | 10,24 | 10,22 | 9,84 | 17,53 |
+| P95 leitura interna (ms) | 73,67 | 75,02 | 31,58 | 53,22 | 84,28 |
+| CPU aproximada (%) | 28,3 | 27,4 | 26,8 | 25,7 | 26,0 |
+
+Os cenários de latência usam 2 WANs/5 peers. O perfil de filiais usa
+3 WANs, 1 peer, 2 LANs físicas, bridge e interface WG por equipamento,
+2 VLANs em cada terceiro equipamento (766 interfaces previstas).
+O ensaio de falhas dura 360 s nominais, contra 300 s nos saudáveis.
+Os atrasos artificiais não representam RTT/TLS/WireGuard completos,
+jitter ou perda real; não justificam migração de VPS por si sós.
+
+Foram injetados reboot, timeout, perda de pacotes de aproximadamente
+67% e erro de autenticação por 90 s em quatro dispositivos.
+Três incidentes de disponibilidade/autenticação foram registrados e
+resolvidos. Os retornos observados para reboot, timeout e autenticação
+ocorreram aproximadamente 7,82/10,09/9,07 s após o fim das falhas
+injetadas; timestamps de incidentes refletem observações confirmadas,
+não instante exato de exibição. Todos os 100 terminaram online,
+sem incidentes abertos, sem erros de leitura/locks ou OOM.
+Houve 11 registros de erro de coleta, sem categorização individual
+disponível no trecho fornecido. Não há estatística separada dos
+96 equipamentos sem falhas injetadas.
+
+Os alertas de qualidade WAN continuam intencionalmente bloqueados
+sem comprovação do caminho (pathVerified:false na descoberta).
+Não habilitar artificialmente a flag. É necessário verificar isolamento
+das sondagens por WAN no RouterOS real antes de homologar alertas
+de perda, latência e internet indisponível.
+
+Metas 60/30/60 s, disponibilidade 10 s, tolerâncias experimentais
+66/33/66 s, idade do status 12 s na amostra ativa e leitura P95 250 ms.
+As cadências dos cenários de filiais e falhas excederam essas
+tolerâncias; WAN a 135 ms no perfil 2/5 excedeu 33 s em 0,19 s.
+A recuperação foi validada nos casos testados, não um SLA de frota.
+Não confundir cobertura de séries com cobertura temporal completa.
+
+## 94. Retenção e capacidade de armazenamento
+
+No laboratório, 1.040.600 registros sintéticos foram inseridos em
+58,55 s. O serviço real de retenção processou 1.036.300 brutos em
+11 rodadas, tempo acumulado de 57,504 s. Restaram 4.300 brutos,
+60.000 rollups de 5 minutos e 5.000 horários, total 69.300 linhas
+ativas (redução de 93,34%). Preservados count/sum/min/max por série,
+dados recentes, expiração de 400 dias e idempotência (reexecução
+sem trabalho em 62 ms). Código de saída 0.
+
+O banco aumentou de 275.905.895 para 353.082.727 bytes; a relação
+bruta, incluindo índices, permaneceu aproximadamente 254,5 MiB.
+DELETE não devolve automaticamente espaço ao filesystem. VACUUM
+normal permite reuso; não automatizar VACUUM FULL em produção.
+O desenvolvedor observou cerca de 3 pontos percentuais adicionais
+de uso do disco durante o ensaio e redução ao remover o container.
+Não houve medição isolada do pico de WAL.
+
+Para 100 MKs com 3 WANs/1 peer e cadência nominal 60/30/60:
+6.192.000 amostras/dia, 64.500 por 15 minutos, contra o limite bruto
+teórico de 100.000 por execução ou 9.600.000/dia. Em regime ideal,
+12.384.000 brutos (2 dias), 20.160.000 rollups 5 min (28 dias),
+20.100.000 rollups horários (335 dias), total 52.644.000 linhas.
+A amostra inicial mediu aproximadamente 256,44 bytes por linha bruta
+com índices, sugerindo 2,96 GiB para a faixa bruta. Hipóteses de
+300/500/800 bytes efetivos por rollup resultam em 14,21/21,71/32,95 GiB
+para bruto + rollups. Não são medições de rollups em regime,
+excluem WAL, backups, SO, outros dados e margem. Um disco de 38 GiB
+não está homologado para um ano de retenção nesse perfil. Medir
+autovacuum, WAL, backlog, retenção concorrente e ocupação efetiva.
+Usar o relatório de capacidade da seção 80.
+
+## 95. Testes e estado da homologação
+
+A suíte corrigida ecaf5bd, executada em Docker Node 22, reportou
+297 testes, 296 aprovados, zero falhas/cancelamentos, um skip e
+saída 0 em 14,490 s. A correção separou 14 subtestes indevidamente
+aninhados em três arquivos preexistentes, sem alterar asserções ou
+código operacional. Depois, seis testes de integração PostgreSQL
+passaram em 1,368 s, sem skips: o teste da migration 008 que havia
+sido ignorado e cinco testes reais de lock (reuso de backend, exclusão
+mútua coleta/configuração, lock global, lock residual, perda real
+de backend). Total de 302 testes distintos aprovados.
+Não executar a integração contra o banco operacional.
+
+O código está apto à consolidação com opções opt-in; a capacidade
+comercial não está homologada. O benchmark saudável de referência
+e as verificações de integridade passaram, mas a topologia de
+filiais, cadências sob falha, isolamento WAN, retenção concorrente
+e armazenamento anual continuam com ressalvas. A implantação desta
+revisão no serviço real ainda precisa ser verificada.
+
+## 96. Implantação conservadora e rollback
+
+A revisão não exige alteração de esquema ou instalação de novas
+dependências. Sincronizar a main somente com worktree limpa e
+fast-forward. Registrar o SHA anterior (2d6cbb5 na referência),
+preservar .env, backups, permissões e configuração systemd.
+Não apontar MONITORING_TEST_DATABASE_URL ao banco operacional.
+Executar npm test e verificar 297 testes, 296 aprovações, um skip,
+zero falhas/cancelamentos. Conferir leitura dos arquivos pela
+conta mikrotik-api. Em janela controlada, reiniciar API e monitor,
+validar /health, serviço do monitor, timer de retenção e Electron.
+Não reiniciar Docker, WireGuard ou PostgreSQL para esta atualização.
+
+Primeiro usar os padrões existentes, sem copiar as seis variáveis
+experimentais para .env ou systemd. Caso existam overrides, revisar
+antes da implantação. Depois de validar a versão, habilitar opções
+gradualmente; reuso de locks pode ser habilitado separadamente.
+Não copiar o perfil 12 workers/pool 32 de laboratório para produção
+sem avaliar quantidade de dispositivos e conexões globais. Se houver
+regressão, parar os serviços API/monitor, voltar temporariamente ao
+SHA anterior (checkout detached, sem reset/push forçado), restaurar
+configuração anterior caso alterada e reiniciar/validar ambos.
+Não há migration a reverter. O merge Git não implanta automaticamente.
+
+## 97. Referências de laboratório e próximos marcos
+
+Relatórios versionados no simulador, branch feature/simulator-core:
+[benchmarks de referência](https://github.com/gabrielconstantinogh-eng/mikrotik-manager-simulator/tree/feature/simulator-core/docs),
+[throughput V2](https://github.com/gabrielconstantinogh-eng/mikrotik-manager-simulator/blob/feature/simulator-core/docs/benchmark-100-throughput-v2.md),
+[homologação PostgreSQL](https://github.com/gabrielconstantinogh-eng/mikrotik-manager-simulator/blob/feature/simulator-core/docs/homologacao-postgresql.md),
+[latências](https://github.com/gabrielconstantinogh-eng/mikrotik-manager-simulator/blob/feature/simulator-core/docs/benchmark-comparacao-latencias.md),
+[filiais](https://github.com/gabrielconstantinogh-eng/mikrotik-manager-simulator/blob/feature/simulator-core/docs/benchmark-100-filiais.md),
+[resiliência](https://github.com/gabrielconstantinogh-eng/mikrotik-manager-simulator/blob/feature/simulator-core/docs/benchmark-resiliencia-retencao.md),
+[retenção em escala](https://github.com/gabrielconstantinogh-eng/mikrotik-manager-simulator/blob/feature/simulator-core/docs/benchmark-retencao-escala.md).
+
+O desenvolvedor confirmou a limpeza do Docker após a rodada.
+Preservar logs, repositório e backups; imagens podem ser reconstruídas
+pelas revisões arquivadas, sujeito à disponibilidade das dependências.
+Retomar o MVP do Electron após validar o deploy da API. A branch
+do simulador e as branches Desktop não são alteradas por este merge.
+
+Fonte: logs e observações fornecidos pelo desenvolvedor em 07/12/2026
+BRT (alguns logs em 08/12 UTC), revisão dos arquivos GitHub.
+Não houve execução independente de testes ou acesso SSH pelo assistente.
