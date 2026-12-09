@@ -2,6 +2,7 @@
 // grant sudo access to the API user. Use separate OS/DB identities.
 const {Pool}=require('pg');
 const {processCertificateJobs}=require('../src/modules/bootstrap/certificateDelivery');
+const {processRenewalJobs}=require('../src/modules/certificates/renewalIssuance');
 const {agentDatabaseConfig}=require('../src/modules/wireguard/wireguardAgentDatabase');
 const {createCertificateSigner}=require('../src/modules/certificates/certificateSigner');
 const {createCertificateService}=require('../src/modules/certificates/certificateService');
@@ -17,10 +18,11 @@ async function readCsr(){
 async function main(){
     if(process.env.MKM_CERTIFICATE_MANAGER_ENABLED!=='1')throw Error('DISABLED');
     const [action,reservationId,actorId,certificateId,...rest]=process.argv.slice(2);
-    if(rest.length||!['issue','revoke','due','bootstrap'].includes(action)||
+    if(rest.length||!['issue','revoke','due','bootstrap','renewal'].includes(action)||
         (action==='issue'&&(!reservationId||!actorId||certificateId))||
         (action==='revoke'&&(!reservationId||!actorId||!certificateId))||
-        (['due','bootstrap'].includes(action)&&(reservationId||actorId||certificateId)))throw Error('INVALID_ARGS');
+        (['due','bootstrap','renewal'].includes(action)&&(reservationId||actorId||certificateId)))throw Error('INVALID_ARGS');
+    if(action==='renewal'&&process.env.MKM_CERT_RENEWAL_SIGN_ENABLED!=='1')throw Error('DISABLED');
     const pool=new Pool({...agentDatabaseConfig({
         WIREGUARD_AGENT_DB_SOCKET:process.env.MKM_CERT_DB_SOCKET,
         WIREGUARD_AGENT_DB_NAME:process.env.MKM_CERT_DB_NAME,
@@ -29,7 +31,7 @@ async function main(){
         application_name:'mkm-certificate-manager'});
     pool.on('error',()=>console.error('Certificate Manager: conexão perdida.'));
     try{
-        const signer=['issue','bootstrap'].includes(action)?createCertificateSigner({
+        const signer=['issue','bootstrap','renewal'].includes(action)?createCertificateSigner({
             caCertPath:process.env.MKM_CERT_CA_CERT,
             caKeyPath:process.env.MKM_CERT_CA_KEY,
             caFingerprint:process.env.MKM_CERT_CA_FINGERPRINT
@@ -37,7 +39,8 @@ async function main(){
         const service=createCertificateService(pool,signer);
         const result=action==='issue'?await service.issue({reservationId,actorId,csr:await readCsr()}):
             action==='revoke'?await service.revoke({reservationId,actorId,certificateId}):
-            action==='bootstrap'?await processCertificateJobs(pool,service):await service.due();
+            action==='bootstrap'?await processCertificateJobs(pool,service):
+            action==='renewal'?await processRenewalJobs(pool,signer,{enabled:true}):await service.due();
         console.log(JSON.stringify(result));
     }finally{await pool.end();}
 }
