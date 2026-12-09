@@ -1,0 +1,11 @@
+[Unit]
+Description=MKM maintenance-renewal timer reservation %i
+
+[Timer]
+OnBootSec=60s
+OnUnitInactiveSec=60s
+AccuracySec=1s
+Unit=mikrotik-maintenance-renewal@%i.service
+
+[Install]
+WantedBy=timers.target
