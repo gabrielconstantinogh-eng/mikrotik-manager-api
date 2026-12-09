@@ -112,3 +112,60 @@ execução da suíte Node ou PostgreSQL na VPS. Homologação pendente.
 
 Referências: https://docs.openssl.org/3.0/man1/openssl-x509/
 e https://manual.mikrotik.com/docs/authentication-authorization-accounting/certificates/
+
+## Homologação observada — 08/12/2026 (BRT)
+
+Revisão 2c95656 executada pelo desenvolvedor na VPS em worktree
+descartável. PostgreSQL 16 em Docker sem rede, socket Unix e
+autenticação local trust exclusiva do laboratório. Runtime em
+namespaces de montagem e rede isolados.
+
+| Indicador | Testes focados | Runtime integrado |
+|---|---:|---:|
+| Testes | 28 | 1 |
+| Aprovados | 28 | 1 |
+| Falhas | 0 | 0 |
+| Cancelados | 0 | 0 |
+| Ignorados | 0 | 0 |
+| Duração (ms) | 3444,302019 | 28813,166876 |
+
+29/29 aprovados nesta rodada, seis novos testes do Certificate
+Manager, 22 testes de regressão e runtime ampliado
+(28654,15313 ms de teste). A suíte integral de 332 declarações
+não foi executada nesta rodada.
+
+Confirmados: assinatura OpenSSL real, SAN IP autorizado,
+CA:FALSE e extensões solicitadas ignoradas, CSR adulterada e
+chave fraca rejeitadas, proteção dos arquivos e fingerprint
+da CA, idempotência, janela de renovação e limite de sobreposição
+com fixtures temporais, revogação e nova chave. Runtime aplicou
+migrations 001–012 e role restrita, emitiu certificado por
+CSR, estabeleceu TLS via WireGuard e Monitor Transport,
+persistiu cpu_load=7, rejeitou renovação prematura, revogou
+certificado, emitiu substituto e recusou o certificado antigo,
+além de negar acesso após revogação do peer.
+
+Quatro mensagens ping "Destination address required" precederam
+a aprovação do runtime, como nas rodadas anteriores. Compatíveis
+com aprendizado inicial de endpoint; sem atribuição individual
+comprovada. Aviso npm sobre scripts argon2 persistiu; autenticação
+real da API não foi avaliada. Rotina de limpeza alcançada,
+39s no terminal. Limpeza e saúde operacional posteriores não
+verificadas independentemente. Fonte: logs do desenvolvedor.
+
+Núcleo do Certificate Manager homologado no laboratório.
+Não equivale a renovação automática instalada no RouterOS:
+agendamento, entrega, troca de certificado, confirmação e
+revogação do anterior permanecem pendentes. CA/CSR de laboratório
+geradas em Linux; prova de posse da chave WireGuard, identidade
+do dispositivo, bootstrap autenticado, proteção operacional da CA,
+contas/systemd reais e RouterOS físico ainda não homologados.
+Nenhuma implantação operacional nesta rodada.
+
+Próxima etapa: bootstrap seguro e gerador de scripts RouterOS.
+Planejar token de uso único, HTTPS com validação de servidor,
+prova de posse pelo túnel, transporte restrito da CSR, confirmação
+TLS/REST e primeira coleta antes de ativar, idempotência,
+preservação da configuração existente e rollback limitado.
+Não disponibilizar script operacional nem abrir portas antes
+de validar o fluxo em laboratório.

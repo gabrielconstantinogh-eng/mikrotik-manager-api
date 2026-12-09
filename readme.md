@@ -3156,5 +3156,13 @@ Próximo marco: certificados TLS e bootstrap seguro.
 Migration 012, emissão CSR vinculada à reserva, CA dedicada protegida,
 certificados de 90 dias, elegibilidade de renovação a 30 dias, revogação
 verificada por fingerprint no TLS do monitor isolado. Contrato local
-opt-in e role própria; sem bootstrap público ou implantação. Testes pendentes.
+opt-in e role própria; sem bootstrap público ou implantação. Núcleo homologado em laboratório.
 Ver [arquitetura e homologação](docs/provisionamento-etapa-5-certificados.md).
+
+Homologação 08/12/2026: revisão 2c95656, testes focados 28/28
+(3,444 s) e runtime integrado 1/1 (28,813 s). Total 29/29,
+zero falhas, cancelamentos ou skips. Migrations 001–012,
+emissão real, coleta CPU=7, revogação e recusa do certificado antigo.
+Renovação automática instalada, RouterOS físico, proteção operacional
+CA e bootstrap continuam pendentes. Suíte completa 332 declarações
+reservada à consolidação. Próximo marco: bootstrap seguro e script RouterOS.
