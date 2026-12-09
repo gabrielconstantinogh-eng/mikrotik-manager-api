@@ -146,3 +146,34 @@ Nenhuma alteração nas regras de autorização, SQL, script
 RouterOS ou isolamento. Esperado 8/8 focados e 1/1 runtime.
 Suíte completa passa a 340 declarações. Testes novos pendentes,
 nenhuma implantação operacional.
+
+## Segunda rodada e correção da fixture TCP — 08/12/2026
+
+Revisão db077b5: 8/8 testes focados aprovados (659,007568 ms).
+Runtime chegou a migrations 001–013, dois peers instalados,
+handshakes, rejeição de prova de outro peer e token incorreto,
+prova válida e retry, role restrita, encerramento normal do
+listener, isolamento e vínculo. Falhou posteriormente na
+inicialização do servidor HTTPS de laboratório (TLS fixture
+exited), sem timeout: 27961,170428 ms de teste e 28149,661758 ms
+de suíte. A limpeza foi alcançada (35s informados); não verificada
+independentemente. Nenhum deploy operacional.
+
+Causa identificada no código do laboratório: children[0] passou
+a ser o processo Bootstrap Proof, não a fixture TCP anterior.
+O helper stopChild aceitava o processo já encerrado com código
+zero, deixando a fixture TCP ouvindo na porta 8443. O conflito
+de porta EADDRINUSE é a explicação provável para o erro TLS
+observado (stderr original não foi exibido). Reprodução local
+mínima com processos Node e porta efêmera confirmou colisão
+ao encerrar o processo incorreto e reutilização da porta após
+encerrar o servidor correto; não foi execução do runtime real.
+
+Correção: referência explícita tcpFixture, encerramento do
+processo correto, rejeição de saída prematura no stopChild,
+diagnóstico sanitizado de saída do HTTPS e marcadores adicionais.
+Nenhuma alteração em código operacional, SQL ou certificados.
+Não repetir os oito testes focados já aprovados, pois seus
+arquivos não foram alterados; repetir apenas o runtime isolado
+com banco descartável novo. Timeout global de 90s preservado.
+Homologação integral ainda pendente.

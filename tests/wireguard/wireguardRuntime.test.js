@@ -37,8 +37,7 @@ function counter(chain){
 // event that has already occurred, and never count SIGKILL as success.
 async function stopChild(child,label){
     if(child.exitCode!==null||child.signalCode!==null){
-        assert.equal(child.exitCode,0,label+' exited before requested stop');
-        return;
+        assert.fail(label+' exited before requested stop: '+child.exitCode+'/'+child.signalCode);
     }
     let timer;
     try{
@@ -225,7 +224,8 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
     assert.ok(counter('forward')>before);
     fails(()=>ping(clients[1].name,clients[0].address));
     ns('mkm-vpn','sysctl','-qw','net.ipv4.ip_forward=0');
-    children.push(await startTcp(t,clients[0].name));
+    const tcpFixture=await startTcp(t,clients[0].name);
+    children.push(tcpFixture);
     tcp(clients[0].name,'127.0.0.1',8080); // Service is genuinely listening.
     tcp('mkm-vpn',clients[0].address,8443);
     fails(()=>tcp('mkm-vpn',clients[0].address,8080));
@@ -240,8 +240,8 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
     await admin.query("INSERT INTO monitoring_settings(equipment_id,enabled,username,password_ciphertext,password_nonce,password_auth_tag) VALUES($1,true,'monitor',decode('01','hex'),decode(repeat('00',12),'hex'),decode(repeat('00',16),'hex'))",[equipment.id]);
 
     // Replace the plaintext TCP fixture with a TLS-authenticated RouterOS stub.
-    const plain=children[0];
-    await stopChild(plain,'TCP fixture');
+    await stopChild(tcpFixture,'TCP fixture');
+    console.log('[runtime] servidor TCP de teste encerrado antes do HTTPS');
     console.log('[runtime] isolamento e vínculo OK');
     const keyFile=join(dir,'rest.key'),certFile=join(dir,'rest.pem');
     const caKey=join(dir,'ca.key'),caFile=join(dir,'ca.pem'),csrFile=join(dir,'rest.csr');
@@ -275,11 +275,20 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
         keyFile,certFile],{stdio:['ignore','pipe','pipe']});
     children.push(fixture);
     await new Promise((resolve,reject)=>{
+        let diagnostic='';
+        fixture.stderr.on('data',chunk=>{
+            diagnostic=(diagnostic+chunk.toString()).slice(-4096);
+        });
         const timer=setTimeout(()=>reject(Error('TLS fixture timeout')),5000);
         fixture.once('error',error=>{clearTimeout(timer);reject(error);});
-        fixture.once('exit',()=>{clearTimeout(timer);reject(Error('TLS fixture exited'));});
+        fixture.once('close',(code,signal)=>{
+            clearTimeout(timer);
+            const category=diagnostic.match(/\b(?:EADDRINUSE|EACCES|ENOENT|ERR_OSSL_[A-Z0-9_]+|ERR_TLS_[A-Z0-9_]+)\b/)?.[0]||'unknown';
+            reject(Error('TLS fixture exited: '+code+'/'+signal+' ('+category+')'));
+        });
         fixture.stdout.once('data',()=>{clearTimeout(timer);resolve();});
     });
+    console.log('[runtime] servidor HTTPS de teste pronto');
     const brokerPath=join(dir,'rest.sock');
     const broker=spawn(IP,['netns','exec','mkm-vpn',process.execPath,resolve(root,'scripts/monitor-transport.js')],{
         env:{PATH:'/usr/sbin:/usr/bin:/sbin:/bin',MKM_MONITOR_TRANSPORT_ENABLED:'1',MKM_MONITOR_TRANSPORT_SOCKET:brokerPath,
