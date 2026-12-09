@@ -17,3 +17,18 @@ Ainda pendentes: teste integrado de serviços e assinatura/entrega/confirmação
 - Gerador de troca controlada e comando de confirmacao validados.
 - Nenhuma alteracao no laboratorio ativo.
 - Homologacao fisica e agendamento permanente pendentes.
+
+## Homologacao fisica de permissoes — 09/12/2026
+
+- RouterOS 7.22.2 em hEX lite.
+- Baseline REST, CA, SAN e fingerprint aprovados.
+- Usuario mkm-monitor conseguiu ler os tres canarios:
+  - System Scripts: source.
+  - Scheduler: on-event.
+  - Files: contents.
+- Nenhuma credencial real utilizada.
+- Objetos temporarios removidos.
+- Rejeitado armazenamento persistente de tokens nesses locais.
+- Proposta de renovacao centralizada via SSH com identidade
+  exclusiva de manutencao e chave privada protegida na VPS.
+- Agendamento e homologacao da nova arquitetura pendentes.
