@@ -1,3 +1,4 @@
+const {createActivationService}=require('./activationService');
 const {createProvisioningService}=require('../provisioning/provisioningService');
 const {createBootstrapService,createProofService}=require('./bootstrapService');
 const {bootstrapConfig,generateRouterScript}=require('./routerScript');
@@ -18,7 +19,7 @@ function safe(handler){
         }
     };
 }
-module.exports=async function bootstrapRoutes(app,{pool,config=bootstrapConfig(process.env),operatorIds=process.env.PROVISIONING_USER_IDS||'',service=createBootstrapService(pool,config),provisioning=createProvisioningService(pool)}={}){
+module.exports=async function bootstrapRoutes(app,{pool,config=bootstrapConfig(process.env),operatorIds=process.env.PROVISIONING_USER_IDS||'',service=createBootstrapService(pool,config),provisioning=createProvisioningService(pool),activationEnabled=process.env.MKM_ACTIVATION_ENABLED==='1',activationService=createActivationService(pool)}={}){
     app.addHook('onRequest',async(request,reply)=>{reply.header('Cache-Control','no-store');});
     const operators=new Set(operatorIds.split(',').map(s=>s.trim()).filter(Boolean));
     const operator=handler=>safe((request,reply)=>{
@@ -46,6 +47,13 @@ module.exports=async function bootstrapRoutes(app,{pool,config=bootstrapConfig(p
         const result=await service.status(request.params.id);
         return result??reply.code(404).send({error:'NOT_FOUND'});
     }));
+    if(activationEnabled){
+        app.post('/provisioning/bootstrap/:id/activate',opts({params:body({id})},10),operator(async(request,reply)=>{
+            if(request.body!=null&&(typeof request.body!=='object'||Array.isArray(request.body)||Object.keys(request.body).length!==0))
+                return reply.code(400).send({error:'INVALID_ACTIVATION_INPUT'});
+            return activationService.activate(request.params.id,String(request.user.sub));
+        }));
+    }
     app.post('/provisioning/bootstrap/:id/abort',opts({params:body({id})}),operator(async(request,reply)=>{
         return await service.abort(request.params.id,String(request.user.sub))?{status:'aborted'}:reply.code(409).send({error:'BOOTSTRAP_NOT_ABORTABLE'});
     }));

@@ -222,6 +222,40 @@ function resourceMetricParams(equipmentId, metrics, collectedAt) {
     ];
 }
 
+async function storeResourceMetrics(client, equipmentId, metrics, collectedAt) {
+    const historical = metrics.filter(metric => metric.unit !== 'bytes');
+    const latest = metrics.filter(metric => metric.unit === 'bytes');
+
+    let metricsStored = 0;
+
+    if (historical.length > 0) {
+        const result = await client.query(`
+            INSERT INTO monitoring_metrics (
+                equipment_id, metric_type, value, unit, collected_at
+            )
+            ${resourceMetricRows}
+        `, resourceMetricParams(equipmentId, historical, collectedAt));
+
+        metricsStored = result.rowCount;
+    }
+
+    if (latest.length > 0) {
+        await client.query(`
+            INSERT INTO monitoring_resource_latest (
+                equipment_id, metric_type, value, unit, collected_at
+            )
+            ${resourceMetricRows}
+            ON CONFLICT (equipment_id, metric_type) DO UPDATE SET
+                value = EXCLUDED.value,
+                unit = EXCLUDED.unit,
+                collected_at = EXCLUDED.collected_at
+            WHERE EXCLUDED.collected_at > monitoring_resource_latest.collected_at
+        `, resourceMetricParams(equipmentId, latest, collectedAt));
+    }
+
+    return metricsStored;
+}
+
 async function collectResources(
     equipmentId,
     {
@@ -272,35 +306,7 @@ async function collectResources(
             );
         }
 
-        const historical = metrics.filter(metric => metric.unit !== 'bytes');
-        const latest = metrics.filter(metric => metric.unit === 'bytes');
-
-        let metricsStored = 0;
-
-        if (historical.length > 0) {
-            const result = await client.query(`
-                INSERT INTO monitoring_metrics (
-                    equipment_id, metric_type, value, unit, collected_at
-                )
-                ${resourceMetricRows}
-            `, resourceMetricParams(equipmentId, historical, collectedAt));
-
-            metricsStored = result.rowCount;
-        }
-
-        if (latest.length > 0) {
-            await client.query(`
-                INSERT INTO monitoring_resource_latest (
-                    equipment_id, metric_type, value, unit, collected_at
-                )
-                ${resourceMetricRows}
-                ON CONFLICT (equipment_id, metric_type) DO UPDATE SET
-                    value = EXCLUDED.value,
-                    unit = EXCLUDED.unit,
-                    collected_at = EXCLUDED.collected_at
-                WHERE EXCLUDED.collected_at > monitoring_resource_latest.collected_at
-            `, resourceMetricParams(equipmentId, latest, collectedAt));
-        }
+        const metricsStored = await storeResourceMetrics(client, equipmentId, metrics, collectedAt);
 
         await client.query('COMMIT');
 
@@ -321,5 +327,5 @@ async function collectResources(
 }
 
 module.exports = {
-    collectResources
+    collectResources, normalizeResources, buildMetrics, storeResourceMetrics
 };

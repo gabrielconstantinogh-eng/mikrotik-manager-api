@@ -4,7 +4,7 @@ const {execFileSync,spawn}=require('node:child_process');
 const {readlinkSync,readFileSync,readdirSync,writeFileSync,mkdtempSync,rmSync,statSync}=require('node:fs');
 const {resolve,join}=require('node:path');
 const {tmpdir}=require('node:os');
-const {Client}=require('pg');
+const {Client,Pool}=require('pg');
 const {createProvisioningService}=require('../../src/modules/provisioning/provisioningService');
 const {changeDesired}=require('../../src/modules/wireguard/wireguardRepository');
 const {RouterOSRestClient}=require('../../src/integrations/routeros/routerosRestClient');
@@ -15,6 +15,8 @@ const {X509Certificate}=require('node:crypto');
 const {createCertificateSigner,fingerprint}=require('../../src/modules/certificates/certificateSigner');
 const {createCertificateService}=require('../../src/modules/certificates/certificateService');
 const {createBootstrapService}=require('../../src/modules/bootstrap/bootstrapService');
+const {createActivationService}=require('../../src/modules/bootstrap/activationService');
+const {connectMonitorTunnel}=require('../../src/integrations/routeros/monitorTunnel');
 const {issueToken}=require('../../src/modules/provisioning/provisioningValidation');
 const {newMonitorCredential,storeMonitorCredential}=require('../../src/modules/bootstrap/certificateDelivery');
 const {encryptPassword}=require('../../src/shared/security/credentialEncryptionService');
@@ -75,7 +77,7 @@ function tcp(namespace,host,port){
         host,String(port));
 }
 
-test('Runtime integrado: bootstrap, CSR pelo túnel, worker TLS, REST e expiração',{
+test('Runtime integrado: bootstrap, TLS, ativação atômica, monitoramento e expiração',{
     skip:process.env.WIREGUARD_RUNTIME_TEST!=='1' && 'Execute somente no laboratório mount/net isolado',
     timeout:90000
 },async t=>{
@@ -92,7 +94,7 @@ test('Runtime integrado: bootstrap, CSR pelo túnel, worker TLS, REST e expiraç
     await admin.connect();
     t.after(()=>admin.end());
     assert.equal((await admin.query("SELECT to_regclass('public.schema_migrations') AS name")).rows[0].name,null);
-    for(const file of readdirSync(resolve(root,'migrations')).filter(n=>/^00[1-9]_|^01[01234]_/.test(n)).sort()){
+    for(const file of readdirSync(resolve(root,'migrations')).filter(n=>/^00[1-9]_|^01[012345]_/.test(n)).sort()){
         await admin.query(readFileSync(resolve(root,'migrations',file),'utf8'));
     }
     await admin.query(readFileSync(join(deployment,'agent-role.sql'),'utf8'));
@@ -100,7 +102,8 @@ test('Runtime integrado: bootstrap, CSR pelo túnel, worker TLS, REST e expiraç
     await admin.query(readFileSync(resolve(root,'deploy/certificates/certificate-manager-role.sql'),'utf8'));
     await admin.query(readFileSync(resolve(root,'deploy/bootstrap/bootstrap-role.sql'),'utf8'));
     await admin.query(readFileSync(resolve(root,'deploy/bootstrap/certificate-delivery-role.sql'),'utf8'));
-    console.log('[runtime] migrations 001-014 e roles aplicadas');
+    await admin.query(readFileSync(resolve(root,'deploy/bootstrap/activation-role.sql'),'utf8'));
+    console.log('[runtime] migrations 001-015 e roles aplicadas');
     const restricted=new Client({host:socket,port:5432,user:'mkm_wireguard_agent',database,connectionTimeoutMillis:3000});
     await restricted.connect();
     t.after(()=>restricted.end());
@@ -320,19 +323,9 @@ test('Runtime integrado: bootstrap, CSR pelo túnel, worker TLS, REST e expiraç
     await stopChild(proof,'Bootstrap Proof');
     assert.equal(proof.exitCode,0);
     console.log('[runtime] informe REST sem ativação e segunda prova OK');
-    // Stage 4: create an internal binding (public onboarding is still absent).
-    await assert.rejects(admin.query("INSERT INTO equipments(name,host,username) VALUES('manual',$1,'admin')",[c.address]),{code:'23505'});
-    await assert.rejects(admin.query("INSERT INTO equipments(name,host,username,provisioning_reservation_id) VALUES('wrong','10.10.0.6','admin',$1)",[c.id]),{code:'23505'});
-    const equipment=(await admin.query("INSERT INTO equipments(name,host,username,provisioning_reservation_id) VALUES('managed',$1,'admin',$2) RETURNING id::text",[c.address,c.id])).rows[0];
-    await assert.rejects(admin.query("UPDATE equipments SET host='10.10.0.6' WHERE id=$1",[equipment.id]),{code:'23505'});
-    await assert.rejects(admin.query("UPDATE equipments SET provisioning_reservation_id=NULL WHERE id=$1",[equipment.id]),{code:'23514'});
-    // Lab-only binding to reuse the existing monitor; production activation is later.
-    await admin.query("INSERT INTO monitoring_settings(equipment_id,enabled,username,password_ciphertext,password_nonce,password_auth_tag) SELECT $1,true,username,password_ciphertext,password_nonce,password_auth_tag FROM provisioning_bootstrap_credentials WHERE reservation_id=$2",[equipment.id,c.id]);
-
-
     const brokerPath=join(dir,'rest.sock');
     const broker=spawn(IP,['netns','exec','mkm-vpn',process.execPath,resolve(root,'scripts/monitor-transport.js')],{
-        env:{PATH:'/usr/sbin:/usr/bin:/sbin:/bin',MKM_MONITOR_TRANSPORT_ENABLED:'1',MKM_MONITOR_TRANSPORT_SOCKET:brokerPath,
+        env:{PATH:'/usr/sbin:/usr/bin:/sbin:/bin',MKM_MONITOR_TRANSPORT_ENABLED:'1',MKM_ACTIVATION_ENABLED:'1',MKM_MONITOR_TRANSPORT_SOCKET:brokerPath,
             MKM_MONITOR_DB_SOCKET:socket,MKM_MONITOR_DB_NAME:database},stdio:['ignore','pipe','pipe']
     });
     children.push(broker);
@@ -352,13 +345,57 @@ test('Runtime integrado: bootstrap, CSR pelo túnel, worker TLS, REST e expiraç
     t.after(()=>{delete process.env.MKM_MONITOR_TRANSPORT_ENABLED;delete process.env.MKM_MONITOR_TRANSPORT_SOCKET;});
     const getCredentials=id=>getMonitoringCredentials(id,{database:admin});
     const createClient=credentials=>new RouterOSRestClient(credentials,{ca:readFileSync(caFile)});
+    const activationPool=new Pool({host:socket,port:5432,user:'postgres',database,max:4,connectionTimeoutMillis:3000});
+    t.after(()=>activationPool.end());
+    await assert.rejects(transportRole.query('SELECT password_ciphertext FROM provisioning_bootstrap_credentials'),{code:'42501'});
+    const connect=(id,host,activation)=>connectMonitorTunnel({id,host,path:brokerPath,activation});
+    await assert.rejects(connect(c.id,c.address,false),{code:'MONITOR_TRANSPORT_DENIED'});
+    await assert.rejects(connect(clients[1].id,clients[1].address,true),{code:'MONITOR_TRANSPORT_DENIED'});
+    await assert.rejects(connect(c.id,clients[1].address,true),{code:'MONITOR_TRANSPORT_DENIED'});
+    const activation=createActivationService(activationPool,{createClient});
+    await assert.rejects(activation.activate(clients[1].id,'1'),{code:'ACTIVATION_NOT_READY'});
+    const badPassword=createActivationService(activationPool,{createClient,decrypt:()=> 'wrong'});
+    await assert.rejects(badPassword.activate(c.id,'1'),{code:'AUTH_ERROR'});
+    const badCA=createActivationService(activationPool,{createClient:credentials=>new RouterOSRestClient(credentials,{ca:[]})});
+    await assert.rejects(badCA.activate(c.id,'1'),error=>error.statusCode===502);
+    assert.equal((await admin.query('SELECT count(*)::int AS n FROM equipments')).rows[0].n,0);
+    // Real TLS verification succeeds but injected DB persistence failure rolls
+    // back equipment/settings, leaving the pending credential and CSR intact.
+    const broken=createActivationService(activationPool,{createClient,storeMetrics:async()=>{throw Error('lab forced rollback');}});
+    await assert.rejects(broken.activate(c.id,'1'),/lab forced rollback/);
+    assert.equal((await admin.query('SELECT count(*)::int AS n FROM equipments')).rows[0].n,0);
+    assert.equal((await bootstrap.status(c.id)).status,'rest_reported');
+    assert.equal((await admin.query('SELECT count(*)::int AS n FROM provisioning_bootstrap_credentials WHERE reservation_id=$1',[c.id])).rows[0].n,1);
+    // Two independent service instances exercise database idempotence.
+    const competing=createActivationService(activationPool,{createClient});
+    const results=await Promise.all([activation.activate(c.id,'1'),competing.activate(c.id,'1')]);
+    assert.deepEqual(results[0],results[1]);
+    assert.equal(results[0].status,'active');
+    const equipment={id:results[0].equipment_id};
+    assert.deepEqual(await activation.activate(c.id,'1'),results[0]);
+    assert.equal((await bootstrap.status(c.id)).status,'active');
+    assert.equal(await bootstrap.abort(c.id,'1'),false);
+    assert.equal((await proofRole.query('SELECT public.mkm_bootstrap_prove($1::bigint,$2::inet,$3::bytea) AS proven',[c.id,c.address,require('../../src/modules/provisioning/provisioningValidation').hashToken(c.proofToken)])).rows[0].proven,false);
+    assert.equal((await admin.query('SELECT count(*)::int AS n FROM provisioning_bootstrap_credentials WHERE reservation_id=$1',[c.id])).rows[0].n,0);
+    assert.equal((await admin.query('SELECT count(*)::int AS n FROM provisioning_activations WHERE reservation_id=$1',[c.id])).rows[0].n,1);
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM audit_logs WHERE action='provisioning.activated' AND entity_id=$1",[c.id])).rows[0].n,1);
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM monitoring_metrics WHERE equipment_id=$1 AND metric_type='cpu_load' AND value=7",[equipment.id])).rows[0].n,1);
+    assert.equal((await admin.query('SELECT status FROM monitoring_settings WHERE equipment_id=$1',[equipment.id])).rows[0].status,'online');
+    await assert.rejects(connect(c.id,c.address,true),{code:'MONITOR_TRANSPORT_DENIED'});
+    await assert.rejects(admin.query("INSERT INTO equipments(name,host,username) VALUES('manual',$1,'admin')",[c.address]),{code:'23505'});
+    await assert.rejects(admin.query("UPDATE equipments SET host='10.10.0.6' WHERE id=$1",[equipment.id]),{code:'23505'});
+    await assert.rejects(admin.query("UPDATE equipments SET provisioning_reservation_id=NULL WHERE id=$1",[equipment.id]),{code:'23514'});
+    await assert.rejects(admin.query('DELETE FROM equipments WHERE id=$1',[equipment.id]),{code:'23503'});
+    await admin.query("UPDATE provisioning_bootstrap_sessions SET created_at=clock_timestamp()-interval '20 minutes',expires_at=clock_timestamp()-interval '1 minute' WHERE reservation_id=$1",[c.id]);
+    assert.equal(run().installed,2);
+    console.log('[runtime] ativação atômica, rollback, concorrência, primeira coleta e proteção contra expiração OK');
     const credentials=await getCredentials(equipment.id);
     assert.equal(credentials.transport,'isolated');
     assert.equal(credentials.password,c.monitorPassword);
     assert.deepEqual(await createClient(credentials).getIdentity(),{name:'router-lab'});
     const collected=await collectResources(equipment.id,{database:pool,getCredentials,createClient});
     assert.equal(collected.resources.cpuLoad,7);
-    assert.equal((await admin.query("SELECT count(*)::int AS count FROM monitoring_metrics WHERE equipment_id=$1 AND metric_type='cpu_load' AND value=7",[equipment.id])).rows[0].count,1);
+    assert.equal((await admin.query("SELECT count(*)::int AS count FROM monitoring_metrics WHERE equipment_id=$1 AND metric_type='cpu_load' AND value=7",[equipment.id])).rows[0].count,2);
     await admin.query('UPDATE monitoring_settings SET enabled=false WHERE equipment_id=$1',[equipment.id]);
     await assert.rejects(createClient(credentials).getIdentity(),{code:'MONITOR_TRANSPORT_DENIED'});
     await admin.query('UPDATE monitoring_settings SET enabled=true WHERE equipment_id=$1',[equipment.id]);

@@ -23,7 +23,7 @@ async function main(){
     }),user:'mkm_monitor_transport',max:4,statement_timeout:2500,
         application_name:'mkm-monitor-transport'});
     pool.on('error',()=>console.error('Canal de monitoramento: conexão perdida.'));
-    const broker=createMonitorBroker({authorize:createAuthorization(pool)});
+    const broker=createMonitorBroker({authorize:createAuthorization(pool,{activationEnabled:process.env.MKM_ACTIVATION_ENABLED==='1'})});
     let owned=false,closing=false;
     async function stop(){
         if(closing)return;closing=true;

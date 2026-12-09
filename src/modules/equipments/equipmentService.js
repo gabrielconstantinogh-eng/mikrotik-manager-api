@@ -244,7 +244,8 @@ function publicEquipment(row) {
         description: row.description,
         favorite: row.favorite,
         createdAt: row.created_at,
-        updatedAt: row.updated_at
+        updatedAt: row.updated_at,
+        ...(row.provisioning_reservation_id != null ? { transport: 'isolated', administrativeAccess: false } : {})
     };
 }
 
@@ -259,7 +260,8 @@ async function listEquipments() {
             description,
             favorite,
             created_at,
-            updated_at
+            updated_at,
+            provisioning_reservation_id
          FROM equipments
          ORDER BY favorite DESC, LOWER(name) ASC`
     );
@@ -280,7 +282,8 @@ async function getEquipmentById(id) {
             description,
             favorite,
             created_at,
-            updated_at
+            updated_at,
+            provisioning_reservation_id
          FROM equipments
          WHERE id = $1`,
         [equipmentId]
@@ -299,7 +302,8 @@ async function getEquipmentCredentials(id) {
             username,
             password_ciphertext,
             password_nonce,
-            password_auth_tag
+            password_auth_tag,
+            provisioning_reservation_id
          FROM equipments
          WHERE id = $1`,
         [equipmentId]
@@ -311,6 +315,11 @@ async function getEquipmentCredentials(id) {
         return null;
     }
 
+    if (equipment.provisioning_reservation_id != null) {
+        const conflict = new Error('Acesso administrativo exige o gateway gerenciado.');
+        conflict.statusCode = 409;
+        throw conflict;
+    }
     let password = null;
 
     if (equipment.password_ciphertext !== null) {
@@ -364,7 +373,8 @@ async function createEquipment(data, actorData) {
                 description,
                 favorite,
                 created_at,
-                updated_at`,
+                updated_at,
+                provisioning_reservation_id`,
             [
                 equipment.name,
                 equipment.host,
@@ -421,7 +431,8 @@ async function updateEquipment(id, data, actorData) {
                 port,
                 username,
                 description,
-                favorite
+                favorite,
+                provisioning_reservation_id
              FROM equipments
              WHERE id = $1
              FOR UPDATE`,
@@ -435,6 +446,13 @@ async function updateEquipment(id, data, actorData) {
             return null;
         }
 
+        if (current.provisioning_reservation_id != null &&
+            ['host','port','username','password'].some(key=>Object.hasOwn(data,key) &&
+                (key==='password'?data[key]!=null&&data[key]!=='':data[key]!==current[key]))) {
+            const conflict = new Error('Configuração administrativa gerenciada exige fluxo próprio.');
+            conflict.statusCode=409;
+            throw conflict;
+        }
         const equipment = validateData(data, current);
 
         const encrypted = equipment.password
@@ -472,7 +490,8 @@ async function updateEquipment(id, data, actorData) {
                 description,
                 favorite,
                 created_at,
-                updated_at`,
+                updated_at,
+                provisioning_reservation_id`,
             [
                 equipment.name,
                 equipment.host,
@@ -523,6 +542,12 @@ async function deleteEquipment(id, actorData) {
     try {
         await client.query('BEGIN');
 
+        const current = await client.query('SELECT provisioning_reservation_id FROM equipments WHERE id=$1 FOR UPDATE',[equipmentId]);
+        if (current.rows[0]?.provisioning_reservation_id != null) {
+            const conflict=new Error('Equipamento gerenciado exige desprovisionamento controlado.');
+            conflict.statusCode=409;
+            throw conflict;
+        }
         const result = await client.query(
             `DELETE FROM equipments
              WHERE id = $1

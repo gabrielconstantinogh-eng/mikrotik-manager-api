@@ -68,8 +68,13 @@ function createMonitorBroker({ authorize, dial = target => net.createConnection(
     return {server,close(){for(const socket of active)socket.destroy();server.close();}};
 }
 
-function createAuthorization(pool) {
-    return async ({id,host})=>{
+function createAuthorization(pool,{activationEnabled=false}={}) {
+    return async ({id,host,activation})=>{
+        if(activation===true){
+            if(!activationEnabled)return false;
+            const result=await pool.query('SELECT public.mkm_activation_transport_allowed($1::bigint,$2::text) AS allowed',[id,host]);
+            return result.rows[0]?.allowed===true;
+        }
         const result=await pool.query(
             "SELECT 1 FROM equipments e JOIN monitoring_settings m ON m.equipment_id=e.id JOIN provisioning_reservations r ON r.id=e.provisioning_reservation_id JOIN provisioning_wireguard_peers w ON w.reservation_id=r.id JOIN provisioning_address_pool p ON p.address=r.address WHERE e.id=$1 AND e.host=$2 AND host(r.address)=$2 AND m.enabled AND m.rest_port=8443 AND r.state='key_received' AND w.desired_state='present' AND w.observed_state='installed' AND p.enabled",
             [id,host]);

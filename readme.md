@@ -3199,3 +3199,12 @@ informe REST, coleta, revogação e expiração aprovados.
 Vínculo criado somente no laboratório; RouterOS físico,
 ativação definitiva e serviços operacionais pendentes.
 Suíte integral 347 declarações reservada à consolidação.
+
+## 105. Provisionamento — etapa 7: Activation Service
+
+Migration 015, autorização pré-cadastro restrita por reserva, verificação
+TLS/REST independente, primeira coleta e vínculo em transação única,
+transferência de credencial cifrada, recibo idempotente e auditoria.
+POST de operador opt-in; futuro assistente aciona a operação ao receber
+rest_reported. Sem gateway administrativo ou implantação. Testes pendentes.
+Ver [documentação](docs/provisionamento-etapa-7-ativacao.md).

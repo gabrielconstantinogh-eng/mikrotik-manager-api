@@ -11,9 +11,10 @@ function destination(id, host) {
     return { id: validateId(id), host: address(host) };
 }
 function parseRequest(line) {
-    const match = /^MKM1 ([1-9]\d{0,18}) (10\.10\.0\.\d{1,3})\n$/.exec(line);
+    const match = /^(MKM1|MKMA1) ([1-9]\d{0,18}) (10\.10\.0\.\d{1,3})\n$/.exec(line);
     if (!match) throw new Error('INVALID_REQUEST');
-    return destination(match[1],match[2]);
+    const target=destination(match[2],match[3]);
+    return match[1]==='MKMA1'?{...target,activation:true}:target;
 }
 function tunnelError(code) {
     const error = new Error('Canal interno de monitoramento indisponível.');
@@ -26,7 +27,7 @@ function socketPath(path) {
     return path;
 }
 
-function connectMonitorTunnel({ id, host, path = SOCKET_PATH, timeout = REQUEST_TIMEOUT }) {
+function connectMonitorTunnel({ id, host, path = SOCKET_PATH, timeout = REQUEST_TIMEOUT, activation = false }) {
     const target = destination(id,host);
     return new Promise((resolve,reject)=>{
         let socket;
@@ -43,7 +44,7 @@ function connectMonitorTunnel({ id, host, path = SOCKET_PATH, timeout = REQUEST_
         }
         socket.on('error',()=>fail('MONITOR_TRANSPORT_UNAVAILABLE'));
         socket.once('close',()=>fail('MONITOR_TRANSPORT_UNAVAILABLE'));
-        socket.once('connect',()=>socket.write('MKM1 '+target.id+' '+target.host+'\n'));
+        socket.once('connect',()=>socket.write((activation===true?'MKMA1 ':'MKM1 ')+target.id+' '+target.host+'\n'));
         function receive(chunk) {
             buffer=Buffer.concat([buffer,chunk]);
             if(buffer.length>MAX_LINE) return fail('MONITOR_TRANSPORT_PROTOCOL');

@@ -74,7 +74,8 @@ class RouterOSRestClient {
         password,
         transport = 'legacy',
         equipmentId,
-        getCertificateFingerprints
+        getCertificateFingerprints,
+        activation = false
     }, { ca } = {}) {
         if (
             !net.isIPv4(host) ||
@@ -121,6 +122,8 @@ class RouterOSRestClient {
             throw new RouterOSRestError('Transporte inválido.', 'MONITOR_TRANSPORT_CONFIG');
         }
         this.transport = transport;
+        if (activation !== false && (activation !== true || transport !== 'isolated')) throw new RouterOSRestError('Transporte inválido.', 'MONITOR_TRANSPORT_CONFIG');
+        this.activation = activation;
         if (transport === 'isolated') {
             try {
                 destination(equipmentId, host);
@@ -163,7 +166,7 @@ class RouterOSRestClient {
                 catch { throw new RouterOSRestError('Política de certificado indisponível.', 'MONITOR_TRANSPORT_POLICY_UNAVAILABLE'); }
                 const allowed = normalizeFingerprints(fingerprints);
                 tunnel = await connectMonitorTunnel({
-                    id: this.equipmentId, host: this.host,
+                    id: this.equipmentId, host: this.host, activation: this.activation,
                     path: process.env.MKM_MONITOR_TRANSPORT_SOCKET
                 });
                 agent = new https.Agent({ keepAlive: false, maxCachedSessions: 0 });
