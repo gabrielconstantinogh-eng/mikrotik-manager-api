@@ -177,3 +177,39 @@ Não repetir os oito testes focados já aprovados, pois seus
 arquivos não foram alterados; repetir apenas o runtime isolado
 com banco descartável novo. Timeout global de 90s preservado.
 Homologação integral ainda pendente.
+
+## Homologação final do laboratório — 08/12/2026
+
+Revisão d98fb89, executada pelo desenvolvedor na VPS em worktree
+descartável, PostgreSQL 16 sem rede em Docker, socket Unix e
+namespaces isolados. Runtime 1/1 aprovado, zero falhas,
+cancelamentos ou skips; 28825,224208 ms de teste e 28985,018616 ms
+de suíte. Os oito testes focados haviam passado em db077b5
+(659,007568 ms); a revisão d98fb89 alterou apenas o runtime e a
+documentação, portanto não foram repetidos. Resultado acumulado
+da etapa: 9/9 testes distintos aprovados. A suíte integral de
+340 declarações não foi executada nesta rodada.
+
+Marcadores confirmaram migrations 001–013, claim e dois peers,
+handshakes, rejeição de outro peer e token incorreto, prova e
+retry, role restrita, encerramento do listener, encerramento
+da fixture TCP correta, isolamento e vínculo, inicialização
+HTTPS, TLS/coleta/revogação e recuperação/expiração. O teste
+completo passou após as duas correções documentadas acima.
+Quatro mensagens ping Destination address required apareceram
+antes da confirmação de conectividade; compatíveis com aprendizado
+inicial do endpoint, sem atribuição individual comprovada.
+Aviso npm de scripts argon2 sem falha, autenticação real da API
+não testada. Rotina de limpeza alcançada, 35s informados;
+limpeza e saúde operacional não verificadas independentemente.
+
+Etapa 6A homologada no escopo do backend e laboratório Linux.
+Gerador avaliado por testes de conteúdo, não executado no RouterOS.
+Claim via serviço no runtime e rotas via inject, não HTTPS público
+real. Sem implantação operacional, sem validação efetiva systemd,
+peer auth da conta Linux, RouterOS físico ou ativação completa.
+Próximo incremento 6B: entrega autenticada de CSR/certificado
+após prova WireGuard, configuração REST restrita, credenciais
+protegidas, confirmação de instalação, preservação da configuração
+e preparação para verificação TLS/REST e ativação definitiva.
+Não executar o script no LAB-MIKROTIK atual com prefixo sobreposto.

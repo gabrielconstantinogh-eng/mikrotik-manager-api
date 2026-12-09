@@ -3172,5 +3172,13 @@ reservada à consolidação. Próximo marco: bootstrap seguro e script RouterOS.
 Migration 013, claim de uso único transacional, gerador RouterOS
 conservador de túnel, listener de prova pelo WireGuard, expiração
 controlada e auditoria. Sem ativação completa, CSR/REST ainda
-pendentes, não implantado. Testes pendentes.
+pendentes, não implantado. Backend homologado em laboratório.
 Ver [arquitetura e homologação](docs/provisionamento-etapa-6a-bootstrap.md).
+
+Homologação 08/12/2026: focados 8/8 em db077b5 (659,008 ms),
+runtime 1/1 em d98fb89 (28,985 s), total acumulado 9/9.
+Correções de encerramento e fixture TCP; migrations 001–013,
+prova WireGuard, isolamento, TLS, coleta, revogação e expiração
+aprovados. Script RouterOS ainda não executado em equipamento real.
+Suíte integral 340 declarações reservada à consolidação.
+Próximo incremento 6B: entrega de certificado e configuração REST.
