@@ -1,5 +1,6 @@
 
 const pool = require('../../../config/database');
+const { lifecycleStatus, lifecycleJoins, operational } = require('../../provisioning/lifecycleRead');
 
 const RESOURCE_METRICS = Object.freeze([
     'cpu_load',
@@ -21,16 +22,18 @@ const EQUIPMENT_SELECT = `
         e.host,
         e.description,
         e.favorite,
+        ${lifecycleStatus} AS lifecycle_status,
 
         (s.equipment_id IS NOT NULL)
             AS configured,
 
-        COALESCE(s.enabled, FALSE)
+        (COALESCE(s.enabled, FALSE) AND (${operational}))
             AS enabled,
 
         s.status AS reported_status,
 
         CASE
+            WHEN NOT (${operational}) THEN 'disabled'
             WHEN s.equipment_id IS NULL
                 THEN 'not_configured'
 
@@ -88,6 +91,7 @@ const EQUIPMENT_SELECT = `
 
     LEFT JOIN monitoring_settings s
         ON s.equipment_id = e.id
+    ${lifecycleJoins}
 `;
 
 function createMonitoringReadRepository(
@@ -97,6 +101,7 @@ function createMonitoringReadRepository(
         const result = await database.query(`
             WITH equipment_state AS (
                 ${EQUIPMENT_SELECT}
+                WHERE ${operational}
             ),
 
             counts AS (

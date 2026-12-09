@@ -1,5 +1,6 @@
 
 const pool = require('../../config/database');
+const { lifecycleStatus, lifecycleJoins } = require('../provisioning/lifecycleRead');
 
 const {
     encryptPassword,
@@ -245,25 +246,18 @@ function publicEquipment(row) {
         favorite: row.favorite,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
-        ...(row.provisioning_reservation_id != null ? { transport: 'isolated', administrativeAccess: false } : {})
+        ...(row.provisioning_reservation_id != null ? { transport: 'isolated', administrativeAccess: false } : {}),
+        ...(row.lifecycle_status != null ? { lifecycleStatus: row.lifecycle_status, reservationId: row.provisioning_reservation_id == null ? null : String(row.provisioning_reservation_id) } : {})
     };
 }
 
 async function listEquipments() {
     const result = await pool.query(
-        `SELECT
-            id,
-            name,
-            host,
-            port,
-            username,
-            description,
-            favorite,
-            created_at,
-            updated_at,
-            provisioning_reservation_id
-         FROM equipments
-         ORDER BY favorite DESC, LOWER(name) ASC`
+        `SELECT e.id,e.name,e.host,e.port,e.username,e.description,e.favorite,e.created_at,e.updated_at,e.provisioning_reservation_id,
+            ${lifecycleStatus} AS lifecycle_status
+         FROM equipments e
+         ${lifecycleJoins}
+         ORDER BY e.favorite DESC, LOWER(e.name) ASC`
     );
 
     return result.rows.map(publicEquipment);
@@ -273,19 +267,11 @@ async function getEquipmentById(id) {
     const equipmentId = validateId(id);
 
     const result = await pool.query(
-        `SELECT
-            id,
-            name,
-            host,
-            port,
-            username,
-            description,
-            favorite,
-            created_at,
-            updated_at,
-            provisioning_reservation_id
-         FROM equipments
-         WHERE id = $1`,
+        `SELECT e.id,e.name,e.host,e.port,e.username,e.description,e.favorite,e.created_at,e.updated_at,e.provisioning_reservation_id,
+            ${lifecycleStatus} AS lifecycle_status
+         FROM equipments e
+         ${lifecycleJoins}
+         WHERE e.id = $1`,
         [equipmentId]
     );
 
