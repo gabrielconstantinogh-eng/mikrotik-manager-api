@@ -1,3 +1,4 @@
+const {deliveryScript}=require('./routerCertificateScript');
 const {isIPv4}=require('node:net');
 const {validateId,validatePublicKey,hashToken,issueToken}=require('../provisioning/provisioningValidation');
 const {address}=require('../wireguard/wireguardAdapter');
@@ -10,9 +11,9 @@ function bootstrapConfig(env){
     const endpoint=env.MKM_BOOTSTRAP_HUB_ENDPOINT;
     if(!isIPv4(endpoint)||endpoint.startsWith('10.10.0.')||endpoint.startsWith('127.')||endpoint==='0.0.0.0')throw Error('INVALID_BOOTSTRAP_ENDPOINT');
     const hubPublicKey=validatePublicKey(env.MKM_BOOTSTRAP_HUB_PUBLIC_KEY);
-    return {origin,endpoint,hubPublicKey};
+    return {origin,endpoint,hubPublicKey,delivery:env.MKM_BOOTSTRAP_DELIVERY_ENABLED==='1'};
 }
-function generateRouterScript(reservation,config,proofToken=issueToken().token){
+function generateRouterScript(reservation,config,proofToken=issueToken().token,monitorPassword){
     const {id,activation_token:token}=reservation;
     validateId(id);address(reservation.address);hashToken(token);hashToken(proofToken);
     if(token===proofToken)throw Error('INVALID_PROOF_TOKEN');
@@ -21,8 +22,9 @@ function generateRouterScript(reservation,config,proofToken=issueToken().token){
         MKM_BOOTSTRAP_HTTPS_ORIGIN:config.origin,MKM_BOOTSTRAP_HUB_ENDPOINT:config.endpoint,
         MKM_BOOTSTRAP_HUB_PUBLIC_KEY:config.hubPublicKey});
     const host=reservation.address,tag='mkm-bootstrap-'+id;
+    const extra=config.delivery?deliveryScript({id,host,password:monitorPassword,keyPassphrase:issueToken().token}):null;
     const lines=[
-        '# MKM etapa 6A - teste de tunel, NAO ativacao completa',
+        extra?'# MKM etapa 6B - tunel e REST, NAO ativacao completa':'# MKM etapa 6A - teste de tunel, NAO ativacao completa',
         '{',
         '    :local mkId "'+id+'";',
         '    :local mkToken "'+token+'";',
@@ -30,6 +32,7 @@ function generateRouterScript(reservation,config,proofToken=issueToken().token){
         '    :local mkHost '+host+';',
         '    :local mkIface "wg-mkm";',
         '    :local mkTag "'+tag+'";',
+        ...(extra?extra.preflight:[]),
         '    :if ([:len [/interface find where name=$mkIface]] != 0) do={ :error "MKM: interface existente; nao sobrescrever" };',
         '    :if ([:len [/ip firewall filter find where comment~"^mkm-bootstrap-"]] != 0) do={ :error "MKM: regras de bootstrap existentes" };',
         '    :if ([:len [/ip address find where address~"^10[.]10[.]0[.]"]] != 0) do={ :error "MKM: endereco de gerenciamento existente" };',
@@ -75,7 +78,7 @@ function generateRouterScript(reservation,config,proofToken=issueToken().token){
         '        };',
         '    };',
         '    :if (!$mkProven) do={ /interface wireguard disable [find where name=$mkIface]; :error "MKM: prova nao concluida; solicitar cancelamento ao operador" };',
-        '    :put "MKM: tunel comprovado. Certificado, REST e ativacao ainda pendentes.";',
+        ...(extra?extra.install:['    :put "MKM: tunel comprovado. Certificado, REST e ativacao ainda pendentes.";']),
         '}'
     ];
     return lines.join('\n')+'\n';

@@ -1,0 +1,35 @@
+[Unit]
+Description=MikroTik Manager - assinatura de CSRs do bootstrap
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=mkm_certificate_manager
+Group=mkm_certificate_manager
+WorkingDirectory=/opt/mikrotik-manager/wireguard-agent
+EnvironmentFile=/etc/mikrotik-manager/certificates/certificate-manager.env
+RuntimeDirectory=mkm-certificate-manager
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/flock -n -E 75 /run/mkm-certificate-manager/worker.lock /usr/bin/node /opt/mikrotik-manager/wireguard-agent/scripts/certificate-manager.js bootstrap
+SuccessExitStatus=75
+TimeoutStartSec=180
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+MemoryMax=128M
+CPUQuota=50%
+TasksMax=32
+UnsetEnvironment=PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGPASSWORD PGPASSFILE PGSERVICE PGSERVICEFILE PGSSLMODE NODE_OPTIONS NODE_PATH DB_PASSWORD EQUIPMENT_ENCRYPTION_KEY JWT_SECRET

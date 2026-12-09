@@ -16,6 +16,9 @@ const {createCertificateSigner,fingerprint}=require('../../src/modules/certifica
 const {createCertificateService}=require('../../src/modules/certificates/certificateService');
 const {createBootstrapService}=require('../../src/modules/bootstrap/bootstrapService');
 const {issueToken}=require('../../src/modules/provisioning/provisioningValidation');
+const {newMonitorCredential,storeMonitorCredential}=require('../../src/modules/bootstrap/certificateDelivery');
+const {encryptPassword}=require('../../src/shared/security/credentialEncryptionService');
+const {randomBytes}=require('node:crypto');
 const root=resolve(__dirname,'../..');
 const deployment=resolve(root,'deploy/wireguard');
 const IP='/usr/sbin/ip', WG='/usr/bin/wg';
@@ -72,7 +75,7 @@ function tcp(namespace,host,port){
         host,String(port));
 }
 
-test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',{
+test('Runtime integrado: bootstrap, CSR pelo túnel, worker TLS, REST e expiração',{
     skip:process.env.WIREGUARD_RUNTIME_TEST!=='1' && 'Execute somente no laboratório mount/net isolado',
     timeout:90000
 },async t=>{
@@ -89,14 +92,15 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
     await admin.connect();
     t.after(()=>admin.end());
     assert.equal((await admin.query("SELECT to_regclass('public.schema_migrations') AS name")).rows[0].name,null);
-    for(const file of readdirSync(resolve(root,'migrations')).filter(n=>/^00[1-9]_|^01[0123]_/.test(n)).sort()){
+    for(const file of readdirSync(resolve(root,'migrations')).filter(n=>/^00[1-9]_|^01[01234]_/.test(n)).sort()){
         await admin.query(readFileSync(resolve(root,'migrations',file),'utf8'));
     }
     await admin.query(readFileSync(join(deployment,'agent-role.sql'),'utf8'));
     await admin.query(readFileSync(join(deployment,'monitor-transport-role.sql'),'utf8'));
     await admin.query(readFileSync(resolve(root,'deploy/certificates/certificate-manager-role.sql'),'utf8'));
     await admin.query(readFileSync(resolve(root,'deploy/bootstrap/bootstrap-role.sql'),'utf8'));
-    console.log('[runtime] migrations 001-013 e roles aplicadas');
+    await admin.query(readFileSync(resolve(root,'deploy/bootstrap/certificate-delivery-role.sql'),'utf8'));
+    console.log('[runtime] migrations 001-014 e roles aplicadas');
     const restricted=new Client({host:socket,port:5432,user:'mkm_wireguard_agent',database,connectionTimeoutMillis:3000});
     await restricted.connect();
     t.after(()=>restricted.end());
@@ -139,10 +143,14 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
     assert.equal(ns('mkm-vpn','wg','show','mkm-hub','public-key').trim(),hubPublic);
     assert.equal(ns('mkm-vpn','sysctl','-n','net.ipv4.ip_forward').trim(),'0');
     const bootstrap=createBootstrapService({...pool,query:admin.query.bind(admin)},{hubPublicKey:hubPublic});
+    const oldKey=process.env.EQUIPMENT_ENCRYPTION_KEY;
+    process.env.EQUIPMENT_ENCRYPTION_KEY=randomBytes(32).toString('base64');
+    t.after(()=>{if(oldKey===undefined)delete process.env.EQUIPMENT_ENCRYPTION_KEY;else process.env.EQUIPMENT_ENCRYPTION_KEY=oldKey;});
     const clients=[];
     for(let i=0;i<2;i++){
         const name='mkm-client'+(i+1),iface='mkm-c'+(i+1);
-        const reservation=await provisioning.reserve({name},actor);
+        const credential=newMonitorCredential(encryptPassword);
+        const reservation=await provisioning.reserve({name},actor,{afterReserve:(client,row)=>storeMonitorCredential(client,row.id,credential.encrypted)});
         const privateKey=wg('genkey'),publicKey=pub(privateKey);
         const file=join(dir,iface+'.key');
         writeFileSync(file,privateKey,{mode:0o600});
@@ -158,7 +166,7 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
         ip('-n',name,'address','add',reservation.address+'/24','dev',iface);
         ip('-n',name,'link','set','lo','up');
         ip('-n',name,'link','set','dev',iface,'up');
-        clients.push({name,iface,publicKey,proofToken,...reservation});
+        clients.push({name,iface,publicKey,proofToken,monitorPassword:credential.password,...reservation});
     }
     const run=()=>{
         const environment={PATH:'/usr/sbin:/usr/bin:/sbin:/bin',LC_ALL:'C',
@@ -182,7 +190,7 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
     }
     console.log('[runtime] handshakes e ping OK; iniciando listener');
     const proof=spawn(IP,['netns','exec','mkm-vpn',process.execPath,resolve(root,'scripts/bootstrap-proof.js')],{
-        env:{PATH:'/usr/sbin:/usr/bin:/sbin:/bin',MKM_BOOTSTRAP_PROOF_ENABLED:'1',
+        env:{PATH:'/usr/sbin:/usr/bin:/sbin:/bin',MKM_BOOTSTRAP_PROOF_ENABLED:'1',MKM_BOOTSTRAP_DELIVERY_ENABLED:'1',
             MKM_BOOTSTRAP_DB_SOCKET:socket,MKM_BOOTSTRAP_DB_NAME:database},stdio:['ignore','pipe','pipe']
     });
     children.push(proof);
@@ -193,9 +201,9 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
         proof.stdout.once('data',()=>{clearTimeout(timer);resolve();});
     });
     console.log('[runtime] listener de prova pronto');
-    const ask=(client,id,proofToken)=>JSON.parse(cmd(IP,['netns','exec',client.name,process.execPath,'-e',
-        "const http=require('node:http'),fs=require('node:fs');const body=fs.readFileSync(0);const r=http.request({host:'10.10.0.1',port:8787,path:'/proof',method:'POST',agent:false,headers:{'Content-Type':'application/json','Content-Length':body.length,'Connection':'close'}},s=>{let b='';s.on('data',x=>b+=x);s.on('end',()=>console.log(JSON.stringify({code:s.statusCode,body:JSON.parse(b)})))});r.setTimeout(5000,()=>r.destroy());r.on('error',()=>process.exit(1));r.end(body);"
-    ],{input:JSON.stringify({id,proofToken})}));
+    const ask=(client,id,proofToken,path='/proof',extra={})=>JSON.parse(cmd(IP,['netns','exec',client.name,process.execPath,'-e',
+        "const http=require('node:http'),fs=require('node:fs');const body=fs.readFileSync(0);const r=http.request({host:'10.10.0.1',port:8787,path:process.argv[1],method:'POST',agent:false,headers:{'Content-Type':'application/json','Content-Length':body.length,'Connection':'close'}},s=>{let b='';s.on('data',x=>b+=x);s.on('end',()=>console.log(JSON.stringify({code:s.statusCode,body:JSON.parse(b)})))});r.setTimeout(5000,()=>r.destroy());r.on('error',()=>process.exit(1));r.end(body);",path
+    ],{input:JSON.stringify({id,proofToken,...extra})}));
     assert.equal(ask(clients[1],clients[0].id,clients[0].proofToken).code,403);
     console.log('[runtime] prova de outro peer rejeitada');
     assert.equal(ask(clients[0],clients[0].id,issueToken().token).code,403);
@@ -210,10 +218,8 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
     t.after(()=>proofRole.end());
     await assert.rejects(proofRole.query('SELECT proof_hash FROM provisioning_bootstrap_sessions'),{code:'42501'});
     await assert.rejects(proofRole.query("UPDATE provisioning_wireguard_peers SET desired_state='absent'"),{code:'42501'});
-    console.log('[runtime] role restrita OK; encerrando listener');
-    await stopChild(proof,'Bootstrap Proof');
-    assert.equal(proof.exitCode,0,'Bootstrap Proof deve encerrar normalmente');
-    console.log('[runtime] listener encerrado');
+    await assert.rejects(proofRole.query('SELECT password_ciphertext FROM provisioning_bootstrap_credentials'),{code:'42501'});
+    console.log('[runtime] role restrita OK; listener mantido para entrega');
     const inputBefore=counter('input');
     fails(()=>ping(clients[0].name,'10.10.0.1'));
     assert.ok(counter('input')>inputBefore);
@@ -230,19 +236,11 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
     tcp('mkm-vpn',clients[0].address,8443);
     fails(()=>tcp('mkm-vpn',clients[0].address,8080));
 
-    // Stage 4: create an internal binding (public onboarding is still absent).
     const c=clients[0];
-    await assert.rejects(admin.query("INSERT INTO equipments(name,host,username) VALUES('manual',$1,'admin')",[c.address]),{code:'23505'});
-    await assert.rejects(admin.query("INSERT INTO equipments(name,host,username,provisioning_reservation_id) VALUES('wrong','10.10.0.6','admin',$1)",[c.id]),{code:'23505'});
-    const equipment=(await admin.query("INSERT INTO equipments(name,host,username,provisioning_reservation_id) VALUES('managed',$1,'admin',$2) RETURNING id::text",[c.address,c.id])).rows[0];
-    await assert.rejects(admin.query("UPDATE equipments SET host='10.10.0.6' WHERE id=$1",[equipment.id]),{code:'23505'});
-    await assert.rejects(admin.query("UPDATE equipments SET provisioning_reservation_id=NULL WHERE id=$1",[equipment.id]),{code:'23514'});
-    await admin.query("INSERT INTO monitoring_settings(equipment_id,enabled,username,password_ciphertext,password_nonce,password_auth_tag) VALUES($1,true,'monitor',decode('01','hex'),decode(repeat('00',12),'hex'),decode(repeat('00',16),'hex'))",[equipment.id]);
-
     // Replace the plaintext TCP fixture with a TLS-authenticated RouterOS stub.
     await stopChild(tcpFixture,'TCP fixture');
     console.log('[runtime] servidor TCP de teste encerrado antes do HTTPS');
-    console.log('[runtime] isolamento e vínculo OK');
+    console.log('[runtime] isolamento OK');
     const keyFile=join(dir,'rest.key'),certFile=join(dir,'rest.pem');
     const caKey=join(dir,'ca.key'),caFile=join(dir,'ca.pem'),csrFile=join(dir,'rest.csr');
     cmd('/usr/bin/openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','365',
@@ -260,19 +258,44 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
     const signer=createCertificateSigner({caCertPath:caFile,caKeyPath:caKey,caFingerprint:fingerprint(new X509Certificate(readFileSync(caFile)))});
     const certificates=createCertificateService(certPool,signer);
     const input={reservationId:c.id,actorId:'1',csr:readFileSync(csrFile,'utf8')};
-    const issued=await certificates.issue(input);
+    // CSR and certificate travel over the real encrypted tunnel. Signing is
+    // performed by the existing CLI with its own PostgreSQL role.
+    assert.equal(ask(clients[1],c.id,c.proofToken,'/certificate',{csr:input.csr}).code,403);
+    assert.equal(ask(clients[1],clients[1].id,clients[1].proofToken,'/certificate',{csr:input.csr}).code,403);
+    assert.equal(ask(c,c.id,c.proofToken,'/certificate',{csr:input.csr}).body.status,'pending');
+    assert.equal(ask(c,c.id,c.proofToken,'/certificate',{csr:input.csr}).body.status,'pending');
+    assert.equal((await bootstrap.status(c.id)).status,'csr_pending');
+    const worker=()=>JSON.parse(cmd(process.execPath,[resolve(root,'scripts/certificate-manager.js'),'bootstrap'],{
+        env:{PATH:'/usr/sbin:/usr/bin:/sbin:/bin',MKM_CERTIFICATE_MANAGER_ENABLED:'1',
+            MKM_CERT_DB_SOCKET:socket,MKM_CERT_DB_NAME:database,MKM_CERT_CA_CERT:caFile,
+            MKM_CERT_CA_KEY:caKey,MKM_CERT_CA_FINGERPRINT:fingerprint(new X509Certificate(readFileSync(caFile)))}
+    }).trim());
+    assert.equal(worker().issued,1);
+    assert.equal(worker().issued,0);
+    const delivered=ask(c,c.id,c.proofToken,'/certificate',{csr:input.csr});
+    assert.equal(delivered.code,200);
+    assert.equal(delivered.body.status,'certificate_ready');
+    const issued=(await admin.query('SELECT id::text AS id,certificate_pem,fingerprint_sha256 FROM provisioning_certificates WHERE reservation_id=$1',[c.id])).rows[0];
+    assert.equal(delivered.body.certificate,issued.certificate_pem);
+    assert.equal(delivered.body.fingerprint,issued.fingerprint_sha256);
+    assert.deepEqual(ask(c,c.id,c.proofToken,'/certificate',{csr:input.csr}).body,delivered.body);
+    assert.equal((await bootstrap.status(c.id)).status,'certificate_ready');
     assert.equal((await certificates.issue(input)).id,issued.id);
+    console.log('[runtime] CSR vinculada, worker separado e entrega idempotente OK');
     assert.equal(new X509Certificate(issued.certificate_pem).subjectAltName,'IP Address:'+c.address);
     const nextCsr=join(dir,'next.csr');
     cmd('/usr/bin/openssl',['req','-new','-newkey','rsa:2048','-nodes','-subj','/CN=next',
         '-keyout',join(dir,'next.key'),'-out',nextCsr],{stdio:'ignore'});
     const nextInput={...input,csr:readFileSync(nextCsr,'utf8')};
+    assert.equal(ask(c,c.id,c.proofToken,'/certificate',{csr:nextInput.csr}).code,409);
+    assert.equal(ask(c,c.id,c.proofToken,'/rest-report',{fingerprint:'0'.repeat(64)}).code,403);
+    await assert.rejects(certRole.query('SELECT password_ciphertext FROM provisioning_bootstrap_credentials'),{code:'42501'});
     await assert.rejects(certificates.issue(nextInput),{code:'CERTIFICATE_RENEWAL_TOO_EARLY'});
     assert.deepEqual(await certificates.due(),[]);
     writeFileSync(certFile,issued.certificate_pem,{mode:0o600});
     const fixture=spawn(IP,['netns','exec',c.name,process.execPath,'-e',
-        "const https=require('node:https'),fs=require('node:fs');https.createServer({key:fs.readFileSync(process.argv[1]),cert:fs.readFileSync(process.argv[2])},(req,res)=>{if(req.headers.authorization!=='Basic '+Buffer.from('monitor:secret').toString('base64')){res.statusCode=401;return res.end('{}')}res.end(JSON.stringify(req.url==='/rest/system/resource'?{'cpu-load':'7',uptime:'1h'}:{name:'router-lab'}))}).listen(8443,'0.0.0.0',()=>console.log('ready'))",
-        keyFile,certFile],{stdio:['ignore','pipe','pipe']});
+        "const https=require('node:https'),fs=require('node:fs');https.createServer({key:fs.readFileSync(process.argv[1]),cert:fs.readFileSync(process.argv[2])},(req,res)=>{if(req.headers.authorization!=='Basic '+Buffer.from('mkm-monitor:'+process.env.MKM_TEST_REST_PASSWORD).toString('base64')){res.statusCode=401;return res.end('{}')}res.end(JSON.stringify(req.url==='/rest/system/resource'?{'cpu-load':'7',uptime:'1h'}:{name:'router-lab'}))}).listen(8443,'0.0.0.0',()=>console.log('ready'))",
+        keyFile,certFile],{env:{PATH:'/usr/sbin:/usr/bin:/sbin:/bin',MKM_TEST_REST_PASSWORD:c.monitorPassword},stdio:['ignore','pipe','pipe']});
     children.push(fixture);
     await new Promise((resolve,reject)=>{
         let diagnostic='';
@@ -289,6 +312,24 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
         fixture.stdout.once('data',()=>{clearTimeout(timer);resolve();});
     });
     console.log('[runtime] servidor HTTPS de teste pronto');
+    assert.equal(ask(c,c.id,c.proofToken,'/rest-report',{fingerprint:issued.fingerprint_sha256}).body.status,'rest_reported');
+    assert.equal(ask(c,c.id,c.proofToken,'/rest-report',{fingerprint:issued.fingerprint_sha256}).code,200);
+    assert.equal((await bootstrap.status(c.id)).status,'rest_reported');
+    assert.equal((await admin.query('SELECT count(*)::int AS n FROM equipments')).rows[0].n,0);
+    assert.equal(ask(clients[1],clients[1].id,clients[1].proofToken).code,200);
+    await stopChild(proof,'Bootstrap Proof');
+    assert.equal(proof.exitCode,0);
+    console.log('[runtime] informe REST sem ativação e segunda prova OK');
+    // Stage 4: create an internal binding (public onboarding is still absent).
+    await assert.rejects(admin.query("INSERT INTO equipments(name,host,username) VALUES('manual',$1,'admin')",[c.address]),{code:'23505'});
+    await assert.rejects(admin.query("INSERT INTO equipments(name,host,username,provisioning_reservation_id) VALUES('wrong','10.10.0.6','admin',$1)",[c.id]),{code:'23505'});
+    const equipment=(await admin.query("INSERT INTO equipments(name,host,username,provisioning_reservation_id) VALUES('managed',$1,'admin',$2) RETURNING id::text",[c.address,c.id])).rows[0];
+    await assert.rejects(admin.query("UPDATE equipments SET host='10.10.0.6' WHERE id=$1",[equipment.id]),{code:'23505'});
+    await assert.rejects(admin.query("UPDATE equipments SET provisioning_reservation_id=NULL WHERE id=$1",[equipment.id]),{code:'23514'});
+    // Lab-only binding to reuse the existing monitor; production activation is later.
+    await admin.query("INSERT INTO monitoring_settings(equipment_id,enabled,username,password_ciphertext,password_nonce,password_auth_tag) SELECT $1,true,username,password_ciphertext,password_nonce,password_auth_tag FROM provisioning_bootstrap_credentials WHERE reservation_id=$2",[equipment.id,c.id]);
+
+
     const brokerPath=join(dir,'rest.sock');
     const broker=spawn(IP,['netns','exec','mkm-vpn',process.execPath,resolve(root,'scripts/monitor-transport.js')],{
         env:{PATH:'/usr/sbin:/usr/bin:/sbin:/bin',MKM_MONITOR_TRANSPORT_ENABLED:'1',MKM_MONITOR_TRANSPORT_SOCKET:brokerPath,
@@ -309,10 +350,11 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
     process.env.MKM_MONITOR_TRANSPORT_ENABLED='1';
     process.env.MKM_MONITOR_TRANSPORT_SOCKET=brokerPath;
     t.after(()=>{delete process.env.MKM_MONITOR_TRANSPORT_ENABLED;delete process.env.MKM_MONITOR_TRANSPORT_SOCKET;});
-    const getCredentials=id=>getMonitoringCredentials(id,{database:admin,decrypt:()=> 'secret'});
+    const getCredentials=id=>getMonitoringCredentials(id,{database:admin});
     const createClient=credentials=>new RouterOSRestClient(credentials,{ca:readFileSync(caFile)});
     const credentials=await getCredentials(equipment.id);
     assert.equal(credentials.transport,'isolated');
+    assert.equal(credentials.password,c.monitorPassword);
     assert.deepEqual(await createClient(credentials).getIdentity(),{name:'router-lab'});
     const collected=await collectResources(equipment.id,{database:pool,getCredentials,createClient});
     assert.equal(collected.resources.cpuLoad,7);

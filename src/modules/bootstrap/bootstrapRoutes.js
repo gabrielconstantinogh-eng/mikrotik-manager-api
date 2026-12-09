@@ -1,6 +1,8 @@
 const {createProvisioningService}=require('../provisioning/provisioningService');
 const {createBootstrapService,createProofService}=require('./bootstrapService');
 const {bootstrapConfig,generateRouterScript}=require('./routerScript');
+const {newMonitorCredential,storeMonitorCredential}=require('./certificateDelivery');
+const {encryptPassword}=require('../../shared/security/credentialEncryptionService');
 const {ProvisioningError}=require('../provisioning/provisioningValidation');
 const id={type:'string',pattern:'^[1-9][0-9]{0,18}$'};
 const token={type:'string',pattern:'^[A-Za-z0-9_-]{43}$'};
@@ -29,8 +31,12 @@ module.exports=async function bootstrapRoutes(app,{pool,config=bootstrapConfig(p
             keyGenerator:request=>authenticated?String(request.user?.sub??request.ip):request.ip}}});
     app.post('/provisioning/bootstrap/scripts',opts({body:{type:'object',additionalProperties:false,required:['name'],properties:{
         name:{type:'string',minLength:1,maxLength:150},description:{type:'string',maxLength:2000}}}}),operator(async(request,reply)=>{
-        const reservation=await provisioning.reserve(request.body,{userId:String(request.user.sub),ipAddress:request.ip});
-        const script=generateRouterScript(reservation,config);
+        const actor={userId:String(request.user.sub),ipAddress:request.ip};
+        const credential=config.delivery?newMonitorCredential(encryptPassword):null;
+        const reservation=await provisioning.reserve(request.body,actor,credential?{
+            afterReserve:(client,row)=>storeMonitorCredential(client,row.id,credential.encrypted)
+        }:undefined);
+        const script=generateRouterScript(reservation,config,undefined,credential?.password);
         const {activation_token,...metadata}=reservation;
         return reply.code(201).send({...metadata,script});
     }));
@@ -44,8 +50,12 @@ module.exports=async function bootstrapRoutes(app,{pool,config=bootstrapConfig(p
         return await service.abort(request.params.id,String(request.user.sub))?{status:'aborted'}:reply.code(409).send({error:'BOOTSTRAP_NOT_ABORTABLE'});
     }));
 };
-module.exports.proofRoutes=async function proofRoutes(app,{pool,prove=createProofService(pool)}={}){
+module.exports.proofRoutes=async function proofRoutes(app,{pool,prove=createProofService(pool),delivery=null}={}){
     app.addHook('onRequest',async(request,reply)=>{reply.header('Cache-Control','no-store');});
     app.post('/proof',{bodyLimit:1024,logLevel:'silent',schema:{body:body({id,proofToken:token})},
         config:{rateLimit:{max:30,timeWindow:'1 minute'}}},safe(request=>prove(request.body,request.raw.socket.remoteAddress)));
+    if(delivery){
+        app.post('/certificate',{bodyLimit:12288,logLevel:'silent',schema:{body:body({id,proofToken:token,csr:{type:'string',minLength:100,maxLength:8192}})},config:{rateLimit:{max:30,timeWindow:'1 minute'}}},safe(request=>delivery.submit(request.body,request.raw.socket.remoteAddress)));
+        app.post('/rest-report',{bodyLimit:1024,logLevel:'silent',schema:{body:body({id,proofToken:token,fingerprint:{type:'string',pattern:'^[a-f0-9]{64}$'}})},config:{rateLimit:{max:10,timeWindow:'1 minute'}}},safe(request=>delivery.report(request.body,request.raw.socket.remoteAddress)));
+    }
 };

@@ -40,7 +40,7 @@ async function audit(client, actor, action, row) {
 }
 
 function createProvisioningService(pool) {
-    async function reserve(data, actor) {
+    async function reserve(data, actor, { afterReserve } = {}) {
         const { name, description } = validateRequest(data);
         const userId = validateId(actor?.userId);
         const { token, hash } = issueToken();
@@ -73,6 +73,7 @@ function createProvisioningService(pool) {
             `, [available.rows[0].address, name, description, userId, hash, TOKEN_TTL_MINUTES]);
             const row = result.rows[0];
             await audit(client, actor, 'provisioning.reserve', row);
+            if (afterReserve) await afterReserve(client, row);
             // Plaintext token is returned once; never stored or included in list/get/audit.
             return { ...row, activation_token: token };
         });

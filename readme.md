@@ -3182,3 +3182,11 @@ prova WireGuard, isolamento, TLS, coleta, revogação e expiração
 aprovados. Script RouterOS ainda não executado em equipamento real.
 Suíte integral 340 declarações reservada à consolidação.
 Próximo incremento 6B: entrega de certificado e configuração REST.
+
+## 104. Provisionamento — etapa 6B: entrega TLS e REST
+
+Migration 014, credencial de monitoramento cifrada na reserva,
+fila de CSR autorizada pelo túnel, worker de assinatura separado,
+gerador RouterOS estendido e informe de instalação. Expiração de
+sessões 6B não vinculadas, sem ativação automática. Não implantado,
+homologação pendente. Ver [documentação](docs/provisionamento-etapa-6b-entrega-tls.md).

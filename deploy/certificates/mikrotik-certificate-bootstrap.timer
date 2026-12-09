@@ -1,0 +1,9 @@
+[Unit]
+Description=MikroTik Manager - fila de certificados do bootstrap
+[Timer]
+OnBootSec=15s
+OnUnitInactiveSec=5s
+AccuracySec=1s
+Unit=mikrotik-certificate-bootstrap.service
+[Install]
+WantedBy=timers.target

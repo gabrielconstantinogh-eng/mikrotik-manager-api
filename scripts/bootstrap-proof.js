@@ -1,5 +1,6 @@
 const {createProofApp}=require('../src/modules/bootstrap/bootstrapProofApp');
 const fs=require('node:fs');
+const {createDeliveryService}=require('../src/modules/bootstrap/certificateDelivery');
 const {Pool}=require('pg');
 const {agentDatabaseConfig}=require('../src/modules/wireguard/wireguardAgentDatabase');
 async function main(){
@@ -14,7 +15,7 @@ async function main(){
         WIREGUARD_AGENT_DB_PORT:process.env.MKM_BOOTSTRAP_DB_PORT
     }),user:'mkm_bootstrap_proof',max:2,statement_timeout:3000});
     pool.on('error',()=>{console.error('Bootstrap proof: DB indisponível.');});
-    const app=await createProofApp({pool});
+    const app=await createProofApp({pool,delivery:process.env.MKM_BOOTSTRAP_DELIVERY_ENABLED==='1'?createDeliveryService(pool):null});
     let closing;
     function close(){
         if(closing)return closing;
