@@ -9,9 +9,7 @@ async function main(){
     // Never bind to the legacy hub even if it has the same IP.
     const current=fs.statSync('/proc/self/ns/net');
     const expected=fs.statSync('/run/netns/mkm-vpn');
-    const initial=fs.statSync('/proc/1/ns/net');
-    if(current.dev!==expected.dev||current.ino!==expected.ino||
-        (current.dev===initial.dev&&current.ino===initial.ino))throw Error('INVALID_NAMESPACE');
+    if(current.dev!==expected.dev||current.ino!==expected.ino)throw Error('INVALID_NAMESPACE');
     const pool=new Pool({...agentDatabaseConfig({
         WIREGUARD_AGENT_DB_SOCKET:process.env.MKM_BOOTSTRAP_DB_SOCKET,
         WIREGUARD_AGENT_DB_NAME:process.env.MKM_BOOTSTRAP_DB_NAME,

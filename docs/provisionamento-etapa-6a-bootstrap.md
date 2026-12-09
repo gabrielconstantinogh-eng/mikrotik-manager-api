@@ -21,8 +21,9 @@ Não é ativação completa. Não habilitar em produção.
    HTTP interno é protegido pela criptografia/autenticação WireGuard
    (hub fixado pelo script); não é HTTP exposto nem desabilitação
    da validação HTTPS pública. Firewall/router e rotas limitam o
-   caminho. Listener verifica inode/dev do namespace nomeado mkm-vpn,
-   diferente do namespace do PID 1, e vincula apenas ao IP do hub;
+   caminho. Listener verifica inode/dev do namespace nomeado mkm-vpn
+   (criado por root; o teste garante isolamento do PID 1) e vincula
+   apenas ao IP do hub;
    consulta endereço real do socket e token hash. WireGuard AllowedIPs
    /32 impede outro peer de reivindicar o IP. Não confiar em XFF.
    Prova aceita somente reserva/key_received, peer present/installed,
