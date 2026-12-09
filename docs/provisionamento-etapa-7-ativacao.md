@@ -99,3 +99,52 @@ replay da prova após recibo ativo. Testes focados: activation.test.js,
 bootstrap.test.js, certificateDelivery.test.js, certificateManager.test.js,
 monitorTransport.test.js, routerosRestClient.test.js e resourceCollector.test.js.
 Suíte integral estimada 353 declarações; runtime ampliado separado.
+
+## Homologação do laboratório — 08/12/2026 (BRT)
+
+Revisão 4b50621 executada pelo desenvolvedor na VPS, em worktree
+descartável, PostgreSQL 16 em Docker sem rede, socket Unix e
+namespaces isolados.
+
+| Indicador | Testes focados | Runtime integrado |
+|---|---:|---:|
+| Testes | 43 | 1 |
+| Aprovados | 43 | 1 |
+| Falhas | 0 | 0 |
+| Cancelados | 0 | 0 |
+| Ignorados | 0 | 0 |
+| Duração (ms) | 4507,725502 | 31245,107513 |
+
+Total 44/44 nesta rodada: Activation Service 6, Bootstrap 8,
+entrega TLS 7, Certificate Manager 6, cliente REST 7, coletor
+de recursos 4, Monitor Transport 5, runtime integrado 1
+(31076,490327 ms de teste). Suíte integral estimada de 353
+declarações não executada nesta rodada.
+
+Marcadores confirmaram migrations 001–015 e roles, dois peers,
+handshakes, prova e rejeição de origem/token incorretos,
+isolamento, CSR e worker separado, entrega idempotente e
+informe REST. Runtime substituiu o vínculo manual da etapa 6B
+pela ativação real do serviço: verificação independente TLS/REST,
+rollback induzido, concorrência, primeira coleta CPU=7,
+transferência da credencial cifrada, recibo e auditoria únicos,
+proteção contra expiração, coleta posterior, revogação e
+recuperação/expiração. A rota HTTP foi testada via inject,
+não por HTTPS público real. Quatro mensagens ping
+"Destination address required" precederam a confirmação de
+conectividade. Aviso npm de scripts argon2 persistiu sem falha.
+Rotina de limpeza alcançada; 42s no terminal. Limpeza e saúde
+operacional posteriores não verificadas independentemente.
+
+Fluxo principal do backend homologado em laboratório Linux.
+Não comprova script RouterOS real, instalação de systemd,
+peer auth operacional, TLS público inicial, renovação instalada,
+limpeza de certificados órfãos, desprovisionamento ou gateway
+administrativo. Nenhuma implantação operacional nesta rodada.
+Próximo marco: homologação em RouterOS isolado, preferencialmente
+CHR descartável ou equipamento dedicado sem sobreposição de rede;
+não alterar a VPN legada nem utilizar a configuração de produção.
+Preparar ambiente separado, backup/console, revisar sintaxe e
+preflight, executar script, validar ativação e primeira coleta,
+testar falha e limpeza. Depois adaptar o assistente Electron
+e os diagnósticos para distinguir rede isolada da legada.

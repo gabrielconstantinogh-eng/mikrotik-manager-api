@@ -3206,5 +3206,13 @@ Migration 015, autorização pré-cadastro restrita por reserva, verificação
 TLS/REST independente, primeira coleta e vínculo em transação única,
 transferência de credencial cifrada, recibo idempotente e auditoria.
 POST de operador opt-in; futuro assistente aciona a operação ao receber
-rest_reported. Sem gateway administrativo ou implantação. Testes pendentes.
+rest_reported. Sem gateway administrativo ou implantação. Backend homologado em laboratório.
 Ver [documentação](docs/provisionamento-etapa-7-ativacao.md).
+
+Homologação 08/12/2026: revisão 4b50621, testes focados 43/43
+(4,508 s) e runtime 1/1 (31,245 s), total 44/44, zero falhas,
+cancelamentos ou skips. Migrations 001–015, ativação atômica,
+rollback, concorrência, primeira coleta e proteção contra expiração
+aprovados. Fluxo principal do backend homologado em Linux;
+RouterOS real, serviços operacionais e gateway pendentes.
+Suíte integral estimada de 353 declarações reservada à consolidação.
