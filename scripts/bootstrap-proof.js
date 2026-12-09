@@ -1,14 +1,12 @@
 const {createProofApp}=require('../src/modules/bootstrap/bootstrapProofApp');
-const fs=require('node:fs');
+const {assertBootstrapNamespace,startupErrorCode}=require('../src/modules/bootstrap/bootstrapRuntime');
 const {createDeliveryService}=require('../src/modules/bootstrap/certificateDelivery');
 const {Pool}=require('pg');
 const {agentDatabaseConfig}=require('../src/modules/wireguard/wireguardAgentDatabase');
 async function main(){
     if(process.env.MKM_BOOTSTRAP_PROOF_ENABLED!=='1')return;
     // Never bind to the legacy hub even if it has the same IP.
-    const current=fs.statSync('/proc/self/ns/net');
-    const expected=fs.statSync('/run/netns/mkm-vpn');
-    if(current.dev!==expected.dev||current.ino!==expected.ino)throw Error('INVALID_NAMESPACE');
+    assertBootstrapNamespace();
     const pool=new Pool({...agentDatabaseConfig({
         WIREGUARD_AGENT_DB_SOCKET:process.env.MKM_BOOTSTRAP_DB_SOCKET,
         WIREGUARD_AGENT_DB_NAME:process.env.MKM_BOOTSTRAP_DB_NAME,
@@ -38,4 +36,7 @@ async function main(){
     try{await app.listen({host:'10.10.0.1',port:8787});console.log('Bootstrap proof pronto.');}
     catch(e){await close();throw e;}
 }
-main().catch(()=>{console.error('Bootstrap proof: inicialização recusada.');process.exitCode=1;});
+main().catch(error=>{
+    console.error('Bootstrap proof: inicialização recusada. Código:',startupErrorCode(error));
+    process.exitCode=1;
+});

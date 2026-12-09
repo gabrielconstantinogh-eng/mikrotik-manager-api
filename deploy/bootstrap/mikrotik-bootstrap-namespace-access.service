@@ -1,0 +1,11 @@
+[Unit]
+Description=MikroTik Manager - acesso minimo a referencia do namespace
+BindsTo=mikrotik-wireguard-hub.service
+After=mikrotik-wireguard-hub.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+UMask=0077
+ExecStart=/bin/bash /opt/mikrotik-manager/wireguard-agent/deploy/bootstrap/grant-namespace-access.sh

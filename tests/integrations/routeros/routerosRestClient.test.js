@@ -246,3 +246,36 @@ test('Bloqueia corpo de requisição em consultas WireGuard', async t => {
 
     assert.deepEqual(calls, []);
 });
+
+// Configuracao da CA gerenciada independe do caminho legado.
+test('CA gerenciada configuravel, default preservado e legado inalterado', t => {
+    const fs = require('node:fs');
+    const prev = process.env.MKM_MANAGED_CA_PATH;
+    t.after(() => { if (prev === undefined) delete process.env.MKM_MANAGED_CA_PATH; else process.env.MKM_MANAGED_CA_PATH = prev; });
+    const args = { host:'10.10.0.4', username:'test', password:'secret', transport:'isolated', equipmentId:'1' };
+    const reads=[];
+    t.mock.method(fs,'readFileSync',file=>{ reads.push(file); return Buffer.from('fixture'); });
+    delete process.env.MKM_MANAGED_CA_PATH;
+    new RouterOSRestClient(args);
+    process.env.MKM_MANAGED_CA_PATH='/etc/mkm-test/trust/ca.pem';
+    new RouterOSRestClient(args);
+    new RouterOSRestClient({...args,transport:'legacy'});
+    assert.deepEqual(reads,['/etc/mikrotik-manager/trust/mkm-provisioning-ca.crt.pem','/etc/mkm-test/trust/ca.pem','/etc/mikrotik-manager/trust/routeros-ca.crt.pem']);
+    for(const invalid of ['', 'relative.pem', '/etc/../ca.pem', '/', 'https://example.org/ca.pem']) {
+        process.env.MKM_MANAGED_CA_PATH=invalid;
+        assert.throws(()=>new RouterOSRestClient(args),{code:'MANAGED_CA_CONFIG'});
+    }
+    assert.equal(reads.length,3);
+    assert.deepEqual(new RouterOSRestClient(args,{ca:Buffer.from('explicit')}).ca,Buffer.from('explicit'));
+});
+
+test('CA gerenciada ausente falha sem fallback para CA legada', t => {
+    const fs = require('node:fs');
+    const prev=process.env.MKM_MANAGED_CA_PATH;
+    t.after(()=>{if(prev===undefined)delete process.env.MKM_MANAGED_CA_PATH;else process.env.MKM_MANAGED_CA_PATH=prev;});
+    process.env.MKM_MANAGED_CA_PATH='/etc/mkm-test/missing.pem';
+    const reads=[];
+    t.mock.method(fs,'readFileSync',file=>{reads.push(file);throw Object.assign(new Error('fixture'),{code:'ENOENT'});});
+    assert.throws(()=>new RouterOSRestClient({host:'10.10.0.4',username:'test',password:'secret',transport:'isolated',equipmentId:'1'}),{code:'MANAGED_CA_UNAVAILABLE'});
+    assert.deepEqual(reads,['/etc/mkm-test/missing.pem']);
+});

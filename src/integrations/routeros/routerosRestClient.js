@@ -2,6 +2,7 @@ const https = require('node:https');
 const fs = require('node:fs');
 const net = require('node:net');
 const tls = require('node:tls');
+const path = require('node:path');
 const { normalizeFingerprints, verifyManagedCertificate } = require('./certificatePolicy');
 const { connectMonitorTunnel, destination, REST_PORT } = require('./monitorTunnel');
 
@@ -9,6 +10,20 @@ const CA_PATH =
     '/etc/mikrotik-manager/trust/routeros-ca.crt.pem';
 
 const MANAGED_CA_PATH = '/etc/mikrotik-manager/trust/mkm-provisioning-ca.crt.pem';
+
+function loadManagedCA() {
+    // Only deployment configuration, never HTTP input or equipment data.
+    const file = process.env.MKM_MANAGED_CA_PATH ?? MANAGED_CA_PATH;
+    if (!path.isAbsolute(file) || path.normalize(file) !== file ||
+        !/^\/[A-Za-z0-9_./-]+$/.test(file) || file === '/') {
+        throw new RouterOSRestError('Caminho da CA gerenciada inválido.', 'MANAGED_CA_CONFIG');
+    }
+    try {
+        return fs.readFileSync(file);
+    } catch {
+        throw new RouterOSRestError('CA gerenciada indisponível.', 'MANAGED_CA_UNAVAILABLE');
+    }
+}
 
 const DEFAULT_PORT = 8443;
 const REQUEST_TIMEOUT = 10000;
@@ -135,7 +150,7 @@ class RouterOSRestClient {
             this.getCertificateFingerprints = getCertificateFingerprints;
         }
 
-        this.ca = ca ?? fs.readFileSync(transport === 'isolated' ? MANAGED_CA_PATH : CA_PATH);
+        this.ca = ca ?? (transport === 'isolated' ? loadManagedCA() : fs.readFileSync(CA_PATH));
     }
 
     async request(endpoint, body = null) {
