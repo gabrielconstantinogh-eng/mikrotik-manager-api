@@ -119,3 +119,54 @@ Sem novas dependências.
 Comando focado: node --test --test-concurrency=1 tests/bootstrap/bootstrap.test.js tests/bootstrap/certificateDelivery.test.js tests/certificates/certificateManager.test.js
 Esperado 21/21, depois runtime isolado com PostgreSQL descartável
 conforme etapas anteriores (1/1). Suíte completa 347 declarações.
+
+## Homologação do laboratório — 08/12/2026 (BRT)
+
+Revisão d575b2c executada pelo desenvolvedor na VPS em worktree
+descartável, PostgreSQL 16 em Docker sem rede, socket Unix e
+namespaces isolados.
+
+| Indicador | Testes focados | Runtime integrado |
+|---|---:|---:|
+| Testes | 21 | 1 |
+| Aprovados | 21 | 1 |
+| Falhas | 0 | 0 |
+| Cancelados | 0 | 0 |
+| Ignorados | 0 | 0 |
+| Duração (ms) | 2916,552154 | 30242,655961 |
+
+22/22 aprovados nesta rodada: oito testes Bootstrap, sete de
+entrega e seis Certificate Manager, mais runtime integrado
+(30080,010767 ms de teste). Suíte integral de 347 declarações
+não executada nesta rodada.
+
+Marcadores confirmaram migrations 001–014, roles, claim e
+instalação de dois peers, handshakes, prova e retry, negação
+de outro peer/token incorreto, isolamento, fila CSR, assinatura
+por worker separado, entrega idempotente, informe REST sem
+ativação automática, TLS, coleta, revogação, recuperação e
+expiração. O teste usa credencial aleatória cifrada pelo
+Provisioning Engine e vínculo interno criado exclusivamente
+no laboratório para verificar a coleta existente.
+
+Cinco mensagens ping "Destination address required" precederam
+a confirmação de conectividade, como nas rodadas anteriores.
+Compatíveis com aprendizado inicial de endpoint, sem atribuição
+individual comprovada. Aviso npm sobre scripts argon2 não
+impediu aprovação; autenticação operacional da API não testada.
+Rotina de limpeza alcançada, 39s informados no terminal;
+limpeza e saúde operacional não verificadas independentemente.
+
+Etapa 6B homologada no escopo do backend e laboratório Linux.
+Não comprova execução da sintaxe do script em RouterOS real,
+importação da chave no MikroTik, comportamento do www-ssl,
+HTTPS público inicial, serviços systemd efetivos, peer auth
+operacional, ativação automática ou renovação instalada.
+Nenhuma implantação operacional nesta rodada.
+
+Próximo marco recomendado: preparar a ativação definitiva
+com verificação independente TLS/REST antes de criar vínculo,
+primeira coleta, transação e concorrência com abort/expiração,
+e homologar o script em RouterOS isolado antes de disponibilizar
+o assistente Electron para uso real. A sequência pode ser
+ajustada sem alterar o objetivo do roadmap.

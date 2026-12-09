@@ -3189,4 +3189,13 @@ Migration 014, credencial de monitoramento cifrada na reserva,
 fila de CSR autorizada pelo túnel, worker de assinatura separado,
 gerador RouterOS estendido e informe de instalação. Expiração de
 sessões 6B não vinculadas, sem ativação automática. Não implantado,
-homologação pendente. Ver [documentação](docs/provisionamento-etapa-6b-entrega-tls.md).
+backend homologado em laboratório. Ver [documentação](docs/provisionamento-etapa-6b-entrega-tls.md).
+
+Homologação 08/12/2026: revisão d575b2c, focados 21/21
+(2,917 s) e runtime 1/1 (30,243 s), total 22/22. Zero falhas,
+cancelamentos ou skips. Migrations 001–014, CSR pelo túnel,
+worker separado, entrega idempotente, credencial cifrada,
+informe REST, coleta, revogação e expiração aprovados.
+Vínculo criado somente no laboratório; RouterOS físico,
+ativação definitiva e serviços operacionais pendentes.
+Suíte integral 347 declarações reservada à consolidação.
