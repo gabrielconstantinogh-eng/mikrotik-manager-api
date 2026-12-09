@@ -7,6 +7,8 @@ const {join}=require('node:path');
 const {tmpdir}=require('node:os');
 const {execFileSync}=require('node:child_process');
 const {once}=require('node:events');
+const {X509Certificate}=require('node:crypto');
+const {fingerprint}=require('../../src/modules/certificates/certificateSigner');
 const {parseRequest,connectMonitorTunnel}=require('../../src/integrations/routeros/monitorTunnel');
 const {createMonitorBroker,createAuthorization}=require('../../src/modules/wireguard/monitorBroker');
 const {RouterOSRestClient}=require('../../src/integrations/routeros/routerosRestClient');
@@ -36,7 +38,10 @@ test('Credenciais selecionam transporte pelo vínculo, nunca pelo endereço',asy
     const row={host:'10.10.0.4',rest_port:8443,username:'test',password_ciphertext:Buffer.from('test')};
     const get=reservation=>getMonitoringCredentials('42',{database:{query:async()=>({rows:[{...row,provisioning_reservation_id:reservation}]})},decrypt:()=> 'secret'});
     assert.deepEqual(await get(null),{host:row.host,port:8443,username:'test',password:'secret'});
-    assert.deepEqual(await get('9'),{host:row.host,port:8443,username:'test',password:'secret',transport:'isolated',equipmentId:'42'});
+    const managed=await get('9');
+    assert.equal(managed.transport,'isolated');
+    assert.equal(managed.equipmentId,'42');
+    assert.equal(typeof managed.getCertificateFingerprints,'function');
 });
 
 test('Canal nega destino sem autorização, falha do banco e indisponibilidade sem fallback',async t=>{
@@ -67,7 +72,7 @@ test('TLS real através do socket preserva CA e SAN IP, credenciais e nega fallb
         '-subj','/CN=lab','-addext','subjectAltName=IP:10.10.0.4',
         '-keyout',key,'-out',cert],{stdio:'ignore'});
     const ca=fs.readFileSync(cert);
-    let hits=0,authorized=true;
+    let hits=0,authorized=true,allowed=[fingerprint(new X509Certificate(ca))];
     const server=https.createServer({key:fs.readFileSync(key),cert:ca},(req,res)=>{
         hits++;
         assert.equal(req.headers.authorization,'Basic '+Buffer.from('monitor:secret').toString('base64'));
@@ -86,12 +91,15 @@ test('TLS real através do socket preserva CA e SAN IP, credenciais e nega fallb
     }});
     process.env.MKM_MONITOR_TRANSPORT_ENABLED='1';
     process.env.MKM_MONITOR_TRANSPORT_SOCKET=path;
-    const client=(host='10.10.0.4',trust=ca)=>new RouterOSRestClient({host,port:8443,username:'monitor',password:'secret',transport:'isolated',equipmentId:'42'},{ca:trust});
+    const client=(host='10.10.0.4',trust=ca)=>new RouterOSRestClient({host,port:8443,username:'monitor',password:'secret',transport:'isolated',equipmentId:'42',getCertificateFingerprints:async()=>allowed},{ca:trust});
     assert.deepEqual(await client().getIdentity(),{name:'lab'});
     assert.equal(hits,1);
     await assert.rejects(client('10.10.0.5').getIdentity(),{code:'ERR_TLS_CERT_ALTNAME_INVALID'});
     await assert.rejects(client('10.10.0.4',[]).getIdentity(),error=>['DEPTH_ZERO_SELF_SIGNED_CERT','UNABLE_TO_VERIFY_LEAF_SIGNATURE','SELF_SIGNED_CERT_IN_CHAIN'].includes(error.code));
     assert.equal(hits,1);
+    allowed=['0'.repeat(64)];
+    await assert.rejects(client().getIdentity(),{code:'ERR_TLS_MKM_CERTIFICATE_REVOKED'});
+    allowed=[fingerprint(new X509Certificate(ca))];
     authorized=false;
     await assert.rejects(client().getIdentity(),{code:'MONITOR_TRANSPORT_DENIED'});
     process.env.MKM_MONITOR_TRANSPORT_ENABLED='0';

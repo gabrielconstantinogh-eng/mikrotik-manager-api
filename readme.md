@@ -3150,3 +3150,11 @@ revogação de novas conexões e restauração do peer remanescente.
 Stub Linux, não RouterOS físico; systemd/peer auth/escala pendentes.
 Suíte completa de 326 testes reservada à consolidação futura.
 Próximo marco: certificados TLS e bootstrap seguro.
+
+## 102. Provisionamento — etapa 5: Certificate Manager
+
+Migration 012, emissão CSR vinculada à reserva, CA dedicada protegida,
+certificados de 90 dias, elegibilidade de renovação a 30 dias, revogação
+verificada por fingerprint no TLS do monitor isolado. Contrato local
+opt-in e role própria; sem bootstrap público ou implantação. Testes pendentes.
+Ver [arquitetura e homologação](docs/provisionamento-etapa-5-certificados.md).

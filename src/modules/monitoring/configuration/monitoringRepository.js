@@ -370,7 +370,25 @@ async function getMonitoringCredentials(equipmentId, { database = pool, decrypt 
         port: row.rest_port,
         username: row.username,
         password,
-        ...(row.provisioning_reservation_id != null ? { transport: 'isolated', equipmentId: id } : {})
+        ...(row.provisioning_reservation_id != null ? {
+            transport: 'isolated',
+            equipmentId: id,
+            // Fresh policy on every REST request, including a reused client.
+            async getCertificateFingerprints() {
+                const result = await database.query(
+                    `SELECT c.fingerprint_sha256
+                     FROM provisioning_certificates c
+                     JOIN equipments e ON e.provisioning_reservation_id = c.reservation_id
+                     WHERE e.id = $1 AND e.provisioning_reservation_id = $2
+                       AND e.host = $3 AND c.revoked_at IS NULL
+                       AND c.not_before <= clock_timestamp()
+                       AND c.not_after > clock_timestamp()
+                     ORDER BY c.not_after DESC LIMIT 3`,
+                    [id, row.provisioning_reservation_id, row.host]
+                );
+                return result.rows.map(item => item.fingerprint_sha256);
+            }
+        } : {})
     };
 }
 

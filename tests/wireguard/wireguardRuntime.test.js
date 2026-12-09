@@ -11,6 +11,9 @@ const {RouterOSRestClient}=require('../../src/integrations/routeros/routerosRest
 const {getMonitoringCredentials}=require('../../src/modules/monitoring/configuration/monitoringRepository');
 const {collectResources}=require('../../src/modules/monitoring/collectors/resourceCollector');
 const {once}=require('node:events');
+const {X509Certificate}=require('node:crypto');
+const {createCertificateSigner,fingerprint}=require('../../src/modules/certificates/certificateSigner');
+const {createCertificateService}=require('../../src/modules/certificates/certificateService');
 const root=resolve(__dirname,'../..');
 const deployment=resolve(root,'deploy/wireguard');
 const IP='/usr/sbin/ip', WG='/usr/bin/wg';
@@ -48,7 +51,7 @@ function tcp(namespace,host,port){
         host,String(port));
 }
 
-test('Runtime integrado: dois handshakes, isolamento, TLS e coleta REST por socket',{
+test('Runtime integrado: WireGuard, emissão TLS, coleta REST e revogação',{
     skip:process.env.WIREGUARD_RUNTIME_TEST!=='1' && 'Execute somente no laboratório mount/net isolado',
     timeout:90000
 },async t=>{
@@ -65,11 +68,12 @@ test('Runtime integrado: dois handshakes, isolamento, TLS e coleta REST por sock
     await admin.connect();
     t.after(()=>admin.end());
     assert.equal((await admin.query("SELECT to_regclass('public.schema_migrations') AS name")).rows[0].name,null);
-    for(const file of readdirSync(resolve(root,'migrations')).filter(n=>/^00[1-9]_|^01[01]_/.test(n)).sort()){
+    for(const file of readdirSync(resolve(root,'migrations')).filter(n=>/^00[1-9]_|^01[012]_/.test(n)).sort()){
         await admin.query(readFileSync(resolve(root,'migrations',file),'utf8'));
     }
     await admin.query(readFileSync(join(deployment,'agent-role.sql'),'utf8'));
     await admin.query(readFileSync(join(deployment,'monitor-transport-role.sql'),'utf8'));
+    await admin.query(readFileSync(resolve(root,'deploy/certificates/certificate-manager-role.sql'),'utf8'));
     const restricted=new Client({host:socket,port:5432,user:'mkm_wireguard_agent',database,connectionTimeoutMillis:3000});
     await restricted.connect();
     t.after(()=>restricted.end());
@@ -178,9 +182,32 @@ test('Runtime integrado: dois handshakes, isolamento, TLS e coleta REST por sock
     const ended=once(plain,'exit');
     plain.kill('SIGTERM');await ended;
     const keyFile=join(dir,'rest.key'),certFile=join(dir,'rest.pem');
-    cmd('/usr/bin/openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1',
-        '-subj','/CN=router-lab','-addext','subjectAltName=IP:'+c.address,
-        '-keyout',keyFile,'-out',certFile],{stdio:'ignore'});
+    const caKey=join(dir,'ca.key'),caFile=join(dir,'ca.pem'),csrFile=join(dir,'rest.csr');
+    cmd('/usr/bin/openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','365',
+        '-subj','/CN=MKM disposable CA','-addext','basicConstraints=critical,CA:TRUE',
+        '-addext','keyUsage=critical,keyCertSign,cRLSign','-keyout',caKey,'-out',caFile],{stdio:'ignore'});
+    cmd('/usr/bin/openssl',['req','-new','-newkey','rsa:2048','-nodes','-subj','/CN=untrusted',
+        '-addext','subjectAltName=IP:8.8.8.8','-keyout',keyFile,'-out',csrFile],{stdio:'ignore'});
+    const certRole=new Client({host:socket,user:'mkm_certificate_manager',database});
+    await certRole.connect();
+    t.after(()=>certRole.end());
+    for(const sql of ['SELECT password_ciphertext FROM monitoring_settings','SELECT token_hash FROM provisioning_reservations',
+        "UPDATE provisioning_wireguard_peers SET desired_state='absent'"])
+        await assert.rejects(certRole.query(sql),{code:'42501'});
+    const certPool={query:certRole.query.bind(certRole),connect:async()=>({query:certRole.query.bind(certRole),release(){}})};
+    const signer=createCertificateSigner({caCertPath:caFile,caKeyPath:caKey,caFingerprint:fingerprint(new X509Certificate(readFileSync(caFile)))});
+    const certificates=createCertificateService(certPool,signer);
+    const input={reservationId:c.id,actorId:'1',csr:readFileSync(csrFile,'utf8')};
+    const issued=await certificates.issue(input);
+    assert.equal((await certificates.issue(input)).id,issued.id);
+    assert.equal(new X509Certificate(issued.certificate_pem).subjectAltName,'IP Address:'+c.address);
+    const nextCsr=join(dir,'next.csr');
+    cmd('/usr/bin/openssl',['req','-new','-newkey','rsa:2048','-nodes','-subj','/CN=next',
+        '-keyout',join(dir,'next.key'),'-out',nextCsr],{stdio:'ignore'});
+    const nextInput={...input,csr:readFileSync(nextCsr,'utf8')};
+    await assert.rejects(certificates.issue(nextInput),{code:'CERTIFICATE_RENEWAL_TOO_EARLY'});
+    assert.deepEqual(await certificates.due(),[]);
+    writeFileSync(certFile,issued.certificate_pem,{mode:0o600});
     const fixture=spawn(IP,['netns','exec',c.name,process.execPath,'-e',
         "const https=require('node:https'),fs=require('node:fs');https.createServer({key:fs.readFileSync(process.argv[1]),cert:fs.readFileSync(process.argv[2])},(req,res)=>{if(req.headers.authorization!=='Basic '+Buffer.from('monitor:secret').toString('base64')){res.statusCode=401;return res.end('{}')}res.end(JSON.stringify(req.url==='/rest/system/resource'?{'cpu-load':'7',uptime:'1h'}:{name:'router-lab'}))}).listen(8443,'0.0.0.0',()=>console.log('ready'))",
         keyFile,certFile],{stdio:['ignore','pipe','pipe']});
@@ -212,7 +239,7 @@ test('Runtime integrado: dois handshakes, isolamento, TLS e coleta REST por sock
     process.env.MKM_MONITOR_TRANSPORT_SOCKET=brokerPath;
     t.after(()=>{delete process.env.MKM_MONITOR_TRANSPORT_ENABLED;delete process.env.MKM_MONITOR_TRANSPORT_SOCKET;});
     const getCredentials=id=>getMonitoringCredentials(id,{database:admin,decrypt:()=> 'secret'});
-    const createClient=credentials=>new RouterOSRestClient(credentials,{ca:readFileSync(certFile)});
+    const createClient=credentials=>new RouterOSRestClient(credentials,{ca:readFileSync(caFile)});
     const credentials=await getCredentials(equipment.id);
     assert.equal(credentials.transport,'isolated');
     assert.deepEqual(await createClient(credentials).getIdentity(),{name:'router-lab'});
@@ -222,8 +249,17 @@ test('Runtime integrado: dois handshakes, isolamento, TLS e coleta REST por sock
     await admin.query('UPDATE monitoring_settings SET enabled=false WHERE equipment_id=$1',[equipment.id]);
     await assert.rejects(createClient(credentials).getIdentity(),{code:'MONITOR_TRANSPORT_DENIED'});
     await admin.query('UPDATE monitoring_settings SET enabled=true WHERE equipment_id=$1',[equipment.id]);
+    // Revoke the certificate independently of the still-installed peer.
+    assert.ok(await certificates.revoke({reservationId:c.id,actorId:'1',certificateId:issued.id}));
+    await assert.rejects(createClient(credentials).getIdentity(),{code:'ERR_TLS_MKM_CERTIFICATE_POLICY'});
+    await assert.rejects(certificates.issue(input),{code:'CERTIFICATE_CSR_REUSED'});
+    const replacement=await certificates.issue(nextInput);
+    assert.notEqual(replacement.fingerprint_sha256,issued.fingerprint_sha256);
+    await assert.rejects(createClient(credentials).getIdentity(),{code:'ERR_TLS_MKM_CERTIFICATE_REVOKED'});
     await changeDesired(pool,{reservationId:c.id,actorId:'1',desired:'absent'});
-    await assert.rejects(createClient(credentials).getIdentity(),{code:'MONITOR_TRANSPORT_DENIED'});
+    await assert.rejects(certificates.issue({reservationId:c.id,actorId:'1',csr:input.csr}),{code:'CERTIFICATE_RESERVATION_INELIGIBLE'});
+    // Even if presented with an outdated local policy, the broker denies a revoked peer.
+    await assert.rejects(createClient({...credentials,getCertificateFingerprints:async()=>[issued.fingerprint_sha256]}).getIdentity(),{code:'MONITOR_TRANSPORT_DENIED'});
     // End broker before recreating the namespace; its process pins the old namespace.
     const brokerEnded=once(broker,'exit');broker.kill('SIGTERM');await brokerEnded;
     // Keep the existing recovery/revocation assertions: use second peer for

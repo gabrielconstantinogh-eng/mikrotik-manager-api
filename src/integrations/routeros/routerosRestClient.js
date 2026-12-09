@@ -2,10 +2,13 @@ const https = require('node:https');
 const fs = require('node:fs');
 const net = require('node:net');
 const tls = require('node:tls');
+const { normalizeFingerprints, verifyManagedCertificate } = require('./certificatePolicy');
 const { connectMonitorTunnel, destination, REST_PORT } = require('./monitorTunnel');
 
 const CA_PATH =
     '/etc/mikrotik-manager/trust/routeros-ca.crt.pem';
+
+const MANAGED_CA_PATH = '/etc/mikrotik-manager/trust/mkm-provisioning-ca.crt.pem';
 
 const DEFAULT_PORT = 8443;
 const REQUEST_TIMEOUT = 10000;
@@ -70,7 +73,8 @@ class RouterOSRestClient {
         username,
         password,
         transport = 'legacy',
-        equipmentId
+        equipmentId,
+        getCertificateFingerprints
     }, { ca } = {}) {
         if (
             !net.isIPv4(host) ||
@@ -125,9 +129,10 @@ class RouterOSRestClient {
                 throw new RouterOSRestError('Destino isolado inválido.', 'MONITOR_TRANSPORT_CONFIG');
             }
             this.equipmentId = equipmentId;
+            this.getCertificateFingerprints = getCertificateFingerprints;
         }
 
-        this.ca = ca ?? fs.readFileSync(CA_PATH);
+        this.ca = ca ?? fs.readFileSync(transport === 'isolated' ? MANAGED_CA_PATH : CA_PATH);
     }
 
     async request(endpoint, body = null) {
@@ -150,6 +155,13 @@ class RouterOSRestClient {
                 throw new RouterOSRestError('Canal interno desabilitado.', 'MONITOR_TRANSPORT_CONFIG');
             }
             try {
+                if (typeof this.getCertificateFingerprints !== 'function') {
+                    throw new RouterOSRestError('Política de certificado ausente.', 'ERR_TLS_MKM_CERTIFICATE_POLICY');
+                }
+                let fingerprints;
+                try { fingerprints = await this.getCertificateFingerprints(); }
+                catch { throw new RouterOSRestError('Política de certificado indisponível.', 'MONITOR_TRANSPORT_POLICY_UNAVAILABLE'); }
+                const allowed = normalizeFingerprints(fingerprints);
                 tunnel = await connectMonitorTunnel({
                     id: this.equipmentId, host: this.host,
                     path: process.env.MKM_MONITOR_TRANSPORT_SOCKET
@@ -163,7 +175,7 @@ class RouterOSRestClient {
                         rejectUnauthorized: true,
                         minVersion: 'TLSv1.2',
                         // IP SAN validation must refer to the router, never the Unix socket.
-                        checkServerIdentity: (_name, cert) => tls.checkServerIdentity(this.host, cert)
+                        checkServerIdentity: (_name, cert) => verifyManagedCertificate(this.host, cert, allowed)
                     });
                     tunnel.resume();
                     return secure;
