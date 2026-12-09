@@ -16,3 +16,38 @@ A automação futura exige autorização permanente de read,ssh,write,ftp no gru
 - Migrations 001 a 024 validadas em PostgreSQL descartavel.
 - Limpeza seletiva de journals confirmados validada.
 - Implantacao permanente dos timers pendente.
+
+## Retomada da implantacao no laboratorio — 09/12/2026
+
+- Migration 024 e limpeza do journal confirmado do job 1 aprovadas na primeira implantacao.
+- Corrigida referencia inexistente createConfirmation no entrypoint do verificador, vinculando-a a createRenewalConfirmation.
+- Retomada sem reaplicar migrations, sem emitir certificado e sem restaurar banco ou certificado.
+- Autenticacao peer, SET ROLE e entrypoint systemd homologados em estado ocioso.
+- Planejador e assinador exigiram exit 0 (exit 75 de flock nao equivale a execucao efetiva).
+- Quatro timers ativos, fingerprint novo preservado e monitoramento online.
+- Primeiro ciclo autonomo com job elegivel ainda pendente; privilegios de escrita SSH continuam restritos ao laboratorio.
+
+## Implantacao final — 09/12/2026
+
+- Migration 024 aplicada no laboratorio ativo.
+- Planejador e assinador executados com sucesso.
+- Journal do job 1 removido apos confirmacao.
+- Corrigida referencia indefinida no entrypoint do verificador.
+- Verificador independente homologado via systemd.
+- SCHEDULER_ONESHOT_OK.
+- FOUR_RENEWAL_TIMERS_ACTIVE.
+- Certificado 1 revogado logicamente.
+- Certificado 2 ativo e valido ate 09/03/2027.
+- Monitoramento online.
+- Nenhuma emissao adicional.
+- Backup: /root/mkm-8c1f-schedule-deploy.FG1ATG.
+- Backup do reparo: /root/mkm-8c1f-verifier-fix.tdMLSv.
+
+## Encerramento da etapa 8C.1
+
+Renovacao fisica homologada de ponta a ponta.
+Agendamento permanente habilitado no laboratorio.
+Primeiro ciclo autonomo em janela natural ainda pendente.
+Validacao dos intervalos recorrentes apos inicializacao pendente.
+Remocao fisica de certificados antigos reservada ao ciclo de vida.
+Implantacao em producao permanece pendente.

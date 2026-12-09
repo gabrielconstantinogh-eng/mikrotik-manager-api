@@ -10,7 +10,7 @@ async function main(){
  pool.on('error',()=>console.error('Verifier: pool error'));
  let c;
  try{c=await pool.connect();await c.query('SET ROLE mkm_certificate_verifier');
- const result=await verifyDue(c,id,{enabled:true,createConfirmation});console.log(JSON.stringify(result));
+ const result=await verifyDue(c,id,{enabled:true,createConfirmation:createRenewalConfirmation});console.log(JSON.stringify(result));
  if(['verification_failed','ineligible'].includes(result.status))process.exitCode=2;
  }finally{try{if(c)c.release(true);}finally{await pool.end();}}
 }
