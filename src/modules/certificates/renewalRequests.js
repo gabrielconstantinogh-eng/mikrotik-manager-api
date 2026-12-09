@@ -39,7 +39,7 @@ function createRenewalRequests(pool,{enabled=false}={}){
         if(!data)throw denied();
         if(data.status==='csr_conflict')throw new ProvisioningError(409,'CSR_CONFLICT','CSR já vinculada ou indisponível.');
         if(!submit&&data.status==='idle')return {status:'idle'};
-        if(!['csr_required','pending'].includes(data.status)||(submit&&data.status!=='pending'))throw Error('INVALID_RENEWAL_RESULT');
+        if(!['csr_required','pending','rejected'].includes(data.status)||(submit&&!['pending','rejected'].includes(data.status)))throw Error('INVALID_RENEWAL_RESULT');
         const renewalId=validateId(data.id);
         if(submit&&renewalId!==job)throw Error('INVALID_RENEWAL_RESULT');
         return {status:data.status,id:renewalId};

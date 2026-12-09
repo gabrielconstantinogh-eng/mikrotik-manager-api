@@ -21,10 +21,10 @@ test('Emissão usa CSR e destino da fila e envia certificado e vínculo em uma o
     assert.deepEqual(calls[1].args,['1','2',job.address,cert.csrHash,cert.spkiHash,cert.fingerprint,cert.serial,cert.certificate,cert.notBefore,cert.notAfter]);
 });
 test('Reenvio confirmado pelo banco não conta nova emissão e falha de assinatura não persiste',async()=>{
-    let calls=0;const pool={query:async()=>++calls===1?{rows:[job]}:{rows:[{result:'already_issued'}]}};
+    let calls=0;const pool={query:async(sql)=>++calls===1?{rows:[job]}:{rows:[{result:sql.includes('mkm_renewal_failure')?'retry':'already_issued'}]}};
     assert.equal((await processRenewalJobs(pool,{sign:async()=>cert},{enabled:true})).already_issued,1);
     calls=0;assert.equal((await processRenewalJobs(pool,{sign:async()=>{throw Error('sign');}},{enabled:true})).sign_failed,1);
-    assert.equal(calls,1);
+    assert.equal(calls,2);
 });
 test('Hash divergente, lista duplicada e falha de persistência não viram sucesso',async()=>{
     let calls=0;const pool={query:async()=>{if(++calls===1)return {rows:[job]};throw Error('db');}};
@@ -47,4 +47,25 @@ test('Entrega limita resposta ao job autenticado e não transmite token ao SQL',
     assert.deepEqual(calls[0],['2',job.address,renewalHash(token),'1']);
     data={...data,id:'3'};await assert.rejects(service.poll(body,job.address),/INVALID_RENEWAL_RESULT/);
     data=null;await assert.rejects(service.poll(body,job.address),{code:'RENEWAL_DENIED'});
+});
+
+test('Falhas permanentes e temporárias usam códigos fechados sem mensagem ou segredo',async()=>{
+    const calls=[];
+    const pool={query:async(sql,args)=>{calls.push({sql,args});return calls.length===1?{rows:[job]}:{rows:[{result:'rejected'}]};}};
+    await processRenewalJobs(pool,{sign:async()=>{throw Object.assign(Error('segredo'),{code:'INVALID_CSR_SIGNATURE'});}},{enabled:true});
+    assert.deepEqual(calls[1].args,['1','2',job.csr_hash,'CSR_INVALID']);
+    calls.length=0;
+    await processRenewalJobs(pool,{sign:async()=>{throw Object.assign(Error('segredo'),{code:'arbitrary'});}},{enabled:true});
+    assert.deepEqual(calls[1].args,['1','2',job.csr_hash,'SIGNER_FAILURE']);
+});
+test('Reuso de chave e conflito de persistência não voltam imediatamente à fila',async()=>{
+    for(const [outcome,code] of [['key_or_csr_reused','KEY_REUSED'],['conflict','STORE_CONFLICT'],['invalid','STORE_INVALID']]){
+        const calls=[];const pool={query:async(sql,args)=>{calls.push({sql,args});return calls.length===1?{rows:[job]}:{rows:[{result:calls.length===2?outcome:'retry'}]};}};
+        await processRenewalJobs(pool,{sign:async()=>cert},{enabled:true});
+        assert.deepEqual(calls[2].args,['1','2',job.csr_hash,code]);
+    }
+});
+test('Polling rejeitado não entrega material e preserva somente ID e estado',async()=>{
+    const pool={query:async()=>({rows:[{result:{status:'rejected',id:'1',secret:'never'}}]})};
+    assert.deepEqual(await createRenewalDelivery(pool,{enabled:true}).poll(body,job.address),{status:'rejected',id:'1'});
 });

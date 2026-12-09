@@ -13,7 +13,7 @@ function createRenewalDelivery(pool,{enabled=false}={}){
         const data=result.rows[0]?.result;
         if(!data)throw denied();
         if(data.id!==job)throw Error('INVALID_RENEWAL_RESULT');
-        if(data.status==='pending')return {status:'pending',id:job};
+        if(['pending','rejected'].includes(data.status))return {status:data.status,id:job};
         if(data.status!=='certificate_ready'||typeof data.certificate!=='string'||data.certificate.length<100||data.certificate.length>16384||
             !data.certificate.startsWith('-----BEGIN CERTIFICATE-----\n')||!data.certificate.trimEnd().endsWith('-----END CERTIFICATE-----')||
             typeof data.fingerprint!=='string'||!/^[a-f0-9]{64}$/.test(data.fingerprint))throw Error('INVALID_RENEWAL_RESULT');
