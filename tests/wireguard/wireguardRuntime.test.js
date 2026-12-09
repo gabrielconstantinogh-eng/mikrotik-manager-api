@@ -14,6 +14,8 @@ const {once}=require('node:events');
 const {X509Certificate}=require('node:crypto');
 const {createCertificateSigner,fingerprint}=require('../../src/modules/certificates/certificateSigner');
 const {createCertificateService}=require('../../src/modules/certificates/certificateService');
+const {createBootstrapService}=require('../../src/modules/bootstrap/bootstrapService');
+const {issueToken}=require('../../src/modules/provisioning/provisioningValidation');
 const root=resolve(__dirname,'../..');
 const deployment=resolve(root,'deploy/wireguard');
 const IP='/usr/sbin/ip', WG='/usr/bin/wg';
@@ -51,7 +53,7 @@ function tcp(namespace,host,port){
         host,String(port));
 }
 
-test('Runtime integrado: WireGuard, emissão TLS, coleta REST e revogação',{
+test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',{
     skip:process.env.WIREGUARD_RUNTIME_TEST!=='1' && 'Execute somente no laboratório mount/net isolado',
     timeout:90000
 },async t=>{
@@ -68,12 +70,13 @@ test('Runtime integrado: WireGuard, emissão TLS, coleta REST e revogação',{
     await admin.connect();
     t.after(()=>admin.end());
     assert.equal((await admin.query("SELECT to_regclass('public.schema_migrations') AS name")).rows[0].name,null);
-    for(const file of readdirSync(resolve(root,'migrations')).filter(n=>/^00[1-9]_|^01[012]_/.test(n)).sort()){
+    for(const file of readdirSync(resolve(root,'migrations')).filter(n=>/^00[1-9]_|^01[0123]_/.test(n)).sort()){
         await admin.query(readFileSync(resolve(root,'migrations',file),'utf8'));
     }
     await admin.query(readFileSync(join(deployment,'agent-role.sql'),'utf8'));
     await admin.query(readFileSync(join(deployment,'monitor-transport-role.sql'),'utf8'));
     await admin.query(readFileSync(resolve(root,'deploy/certificates/certificate-manager-role.sql'),'utf8'));
+    await admin.query(readFileSync(resolve(root,'deploy/bootstrap/bootstrap-role.sql'),'utf8'));
     const restricted=new Client({host:socket,port:5432,user:'mkm_wireguard_agent',database,connectionTimeoutMillis:3000});
     await restricted.connect();
     t.after(()=>restricted.end());
@@ -115,6 +118,7 @@ test('Runtime integrado: WireGuard, emissão TLS, coleta REST e revogação',{
     up();
     assert.equal(ns('mkm-vpn','wg','show','mkm-hub','public-key').trim(),hubPublic);
     assert.equal(ns('mkm-vpn','sysctl','-n','net.ipv4.ip_forward').trim(),'0');
+    const bootstrap=createBootstrapService({...pool,query:admin.query.bind(admin)},{hubPublicKey:hubPublic});
     const clients=[];
     for(let i=0;i<2;i++){
         const name='mkm-client'+(i+1),iface='mkm-c'+(i+1);
@@ -122,8 +126,10 @@ test('Runtime integrado: WireGuard, emissão TLS, coleta REST e revogação',{
         const privateKey=wg('genkey'),publicKey=pub(privateKey);
         const file=join(dir,iface+'.key');
         writeFileSync(file,privateKey,{mode:0o600});
-        await provisioning.acceptActivation({id:reservation.id,token:reservation.activation_token,publicKey});
-        await changeDesired(pool,{reservationId:reservation.id,actorId:'1',desired:'present'});
+        const proofToken=issueToken().token;
+        const claim={id:reservation.id,token:reservation.activation_token,publicKey,proofToken};
+        assert.equal((await bootstrap.claim(claim)).status,'claimed');
+        await assert.rejects(bootstrap.claim(claim),{code:'BOOTSTRAP_DENIED'});
         ip('netns','add',name);namespaces.push(name);
         ip('link','add','dev',iface,'type','wireguard');
         ip('link','set','dev',iface,'netns',name);
@@ -132,11 +138,11 @@ test('Runtime integrado: WireGuard, emissão TLS, coleta REST e revogação',{
         ip('-n',name,'address','add',reservation.address+'/24','dev',iface);
         ip('-n',name,'link','set','lo','up');
         ip('-n',name,'link','set','dev',iface,'up');
-        clients.push({name,iface,publicKey,...reservation});
+        clients.push({name,iface,publicKey,proofToken,...reservation});
     }
     const run=()=>{
         const environment={PATH:'/usr/sbin:/usr/bin:/sbin:/bin',LC_ALL:'C',
-            WIREGUARD_AGENT_ENABLED:'1',WIREGUARD_AGENT_INTERFACE:'mkm-hub',
+            WIREGUARD_AGENT_ENABLED:'1',WIREGUARD_AGENT_BOOTSTRAP_ENABLED:'1',WIREGUARD_AGENT_INTERFACE:'mkm-hub',
             WIREGUARD_AGENT_HUB_PUBLIC_KEY:hubPublic,WIREGUARD_AGENT_DB_SOCKET:socket,
             WIREGUARD_AGENT_DB_NAME:database,WIREGUARD_AGENT_DB_PORT:'5432'};
         return JSON.parse(cmd(IP,['netns','exec','mkm-vpn','/usr/bin/flock','-n',join(dir,'agent.lock'),
@@ -153,6 +159,32 @@ test('Runtime integrado: WireGuard, emissão TLS, coleta REST e revogação',{
         ping('mkm-vpn',client.address,10);
         assert.match(ns(client.name,'wg','show',client.iface,'latest-handshakes'),/\s[1-9]\d*\s*$/);
     }
+    const proof=spawn(IP,['netns','exec','mkm-vpn',process.execPath,resolve(root,'scripts/bootstrap-proof.js')],{
+        env:{PATH:'/usr/sbin:/usr/bin:/sbin:/bin',MKM_BOOTSTRAP_PROOF_ENABLED:'1',
+            MKM_BOOTSTRAP_DB_SOCKET:socket,MKM_BOOTSTRAP_DB_NAME:database},stdio:['ignore','pipe','pipe']
+    });
+    children.push(proof);
+    await new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>reject(Error('Proof listener timeout')),5000);
+        proof.once('error',error=>{clearTimeout(timer);reject(error);});
+        proof.once('exit',()=>{clearTimeout(timer);reject(Error('Proof listener exited'));});
+        proof.stdout.once('data',()=>{clearTimeout(timer);resolve();});
+    });
+    const ask=(client,id,proofToken)=>JSON.parse(cmd(IP,['netns','exec',client.name,process.execPath,'-e',
+        "const http=require('node:http'),fs=require('node:fs');const body=fs.readFileSync(0);const r=http.request({host:'10.10.0.1',port:8787,path:'/proof',method:'POST',headers:{'Content-Type':'application/json','Content-Length':body.length}},s=>{let b='';s.on('data',x=>b+=x);s.on('end',()=>console.log(JSON.stringify({code:s.statusCode,body:JSON.parse(b)})))});r.setTimeout(5000,()=>r.destroy());r.on('error',()=>process.exit(1));r.end(body);"
+    ],{input:JSON.stringify({id,proofToken})}));
+    assert.equal(ask(clients[1],clients[0].id,clients[0].proofToken).code,403);
+    assert.equal(ask(clients[0],clients[0].id,issueToken().token).code,403);
+    assert.equal(ask(clients[0],clients[0].id,clients[0].proofToken).body.status,'tunnel_proven');
+    assert.equal(ask(clients[0],clients[0].id,clients[0].proofToken).code,200);
+    assert.equal((await bootstrap.status(clients[0].id)).status,'tunnel_proven');
+    assert.equal((await bootstrap.status(clients[1].id)).status,'peer_installed');
+    const proofRole=new Client({host:socket,user:'mkm_bootstrap_proof',database});
+    await proofRole.connect();
+    t.after(()=>proofRole.end());
+    await assert.rejects(proofRole.query('SELECT proof_hash FROM provisioning_bootstrap_sessions'),{code:'42501'});
+    await assert.rejects(proofRole.query("UPDATE provisioning_wireguard_peers SET desired_state='absent'"),{code:'42501'});
+    const proofEnded=once(proof,'exit');proof.kill('SIGTERM');await proofEnded;
     const inputBefore=counter('input');
     fails(()=>ping(clients[0].name,'10.10.0.1'));
     assert.ok(counter('input')>inputBefore);
@@ -277,4 +309,8 @@ test('Runtime integrado: WireGuard, emissão TLS, coleta REST e revogação',{
     assert.deepEqual(await observed(),['absent','installed']);
     const remaining=ns('mkm-vpn','wg','show','mkm-hub','peers').trim();
     assert.equal(remaining,clients[1].publicKey);
+    await admin.query("UPDATE provisioning_bootstrap_sessions SET created_at=clock_timestamp()-interval '20 minutes',expires_at=clock_timestamp()-interval '1 minute' WHERE reservation_id=$1",[clients[1].id]);
+    assert.equal(run().absent,2);
+    assert.equal((await bootstrap.status(clients[1].id)).status,'aborted');
+    assert.equal(ns('mkm-vpn','wg','show','mkm-hub','peers').trim(),'');
 });

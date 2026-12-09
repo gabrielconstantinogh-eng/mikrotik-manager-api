@@ -4,6 +4,8 @@ table inet mkm_isolation {
         type filter hook input priority filter; policy drop;
         iifname "lo" accept
         iifname "mkm-hub" ip saddr 10.10.0.0/24 ct state established,related accept
+        # Only the isolated proof service receives new connections.
+        iifname "mkm-hub" ip saddr 10.10.0.4-10.10.0.254 ip daddr 10.10.0.1 tcp dport 8787 accept
         iifname "mkm-hub" counter drop
     }
     chain forward {
@@ -13,6 +15,7 @@ table inet mkm_isolation {
     chain output {
         type filter hook output priority filter; policy drop;
         oifname "lo" accept
+        oifname "mkm-hub" ip saddr 10.10.0.1 ip daddr 10.10.0.4-10.10.0.254 tcp sport 8787 ct state established accept
         oifname "mkm-hub" ip daddr 10.10.0.0/24 tcp dport { 22, 8291, 8443 } accept
         oifname "mkm-hub" ip daddr 10.10.0.0/24 icmp type echo-request accept
     }

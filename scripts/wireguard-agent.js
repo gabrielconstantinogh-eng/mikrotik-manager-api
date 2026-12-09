@@ -15,6 +15,9 @@ async function main() {
     });
     const pool = createAgentPool(process.env);
     try {
+        if (process.env.WIREGUARD_AGENT_BOOTSTRAP_ENABLED === '1') {
+            await pool.query('SELECT public.mkm_bootstrap_expire()');
+        }
         const result = await withAgentLock(pool,(repo,check)=>reconcileAll({repo,wg,check}));
         console.log(JSON.stringify(result));
         if (result.error || result.conflict || result.blocked) process.exitCode = 1;

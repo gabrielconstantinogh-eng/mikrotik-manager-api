@@ -11,6 +11,7 @@ const equipmentRoutes = require('./modules/equipments/equipmentRoutes');
 const monitoringRoutes = require('./modules/monitoring/routes/monitoringRoutes');
 const vpsRoutes = require('./modules/vps/vpsRoutes');
 const provisioningRoutes = require('./modules/provisioning/provisioningRoutes');
+const bootstrapRoutes = require('./modules/bootstrap/bootstrapRoutes');
 
 const app = Fastify({
     logger: true,
@@ -77,6 +78,9 @@ app.decorate('authenticate', async function (request, reply) {
         await app.register(vpsRoutes, { pool });
         if (process.env.PROVISIONING_ENABLED === '1') {
             await app.register(provisioningRoutes, { pool });
+            if (process.env.MKM_BOOTSTRAP_ENABLED === '1') {
+                await app.register(bootstrapRoutes, { pool });
+            }
         }
 
         app.get('/health', async (request, reply) => {

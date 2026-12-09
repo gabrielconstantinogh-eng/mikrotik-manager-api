@@ -3166,3 +3166,11 @@ emissão real, coleta CPU=7, revogação e recusa do certificado antigo.
 Renovação automática instalada, RouterOS físico, proteção operacional
 CA e bootstrap continuam pendentes. Suíte completa 332 declarações
 reservada à consolidação. Próximo marco: bootstrap seguro e script RouterOS.
+
+## 103. Provisionamento — etapa 6A: bootstrap seguro
+
+Migration 013, claim de uso único transacional, gerador RouterOS
+conservador de túnel, listener de prova pelo WireGuard, expiração
+controlada e auditoria. Sem ativação completa, CSR/REST ainda
+pendentes, não implantado. Testes pendentes.
+Ver [arquitetura e homologação](docs/provisionamento-etapa-6a-bootstrap.md).
