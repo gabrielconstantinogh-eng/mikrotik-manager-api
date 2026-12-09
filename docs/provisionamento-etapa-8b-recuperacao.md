@@ -37,3 +37,17 @@ Aplicar correção testada ao lab e confirmar evento equipment_unreachable em in
 - Timeout remoto e timeout interno corretamente diferenciados.
 - Regressao de ativacao, scheduler e transporte aprovada.
 - Confirmacao da nova classificacao em hardware pendente.
+
+## Homologacao operacional final — 09/12/2026
+
+- Revisao aplicada: 746f46d.
+- Primeira tentativa de deploy revertida por verificacao prematura
+  da prontidao HTTP.
+- Segunda tentativa aprovada com espera pela API e nova coleta.
+- Indisponibilidade TCP simulada exclusivamente no namespace mkm-vpn.
+- Classificacao correta: offline / CONNECTION_ERROR.
+- Incidente equipment_unreachable aberto e resolvido automaticamente.
+- Duracao registrada do incidente: 22,930 segundos.
+- Ultima verificacao bem-sucedida: 14:56:46.644 UTC.
+- Equipamento recuperado sem novo provisionamento.
+- Homologacao dos cenarios previstos na etapa 8B concluida.
