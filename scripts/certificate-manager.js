@@ -3,6 +3,7 @@
 const {Pool}=require('pg');
 const {processCertificateJobs}=require('../src/modules/bootstrap/certificateDelivery');
 const {processRenewalJobs}=require('../src/modules/certificates/renewalIssuance');
+const {createRenewalPlanner}=require('../src/modules/certificates/renewalPlanner');
 const {agentDatabaseConfig}=require('../src/modules/wireguard/wireguardAgentDatabase');
 const {createCertificateSigner}=require('../src/modules/certificates/certificateSigner');
 const {createCertificateService}=require('../src/modules/certificates/certificateService');
@@ -18,11 +19,12 @@ async function readCsr(){
 async function main(){
     if(process.env.MKM_CERTIFICATE_MANAGER_ENABLED!=='1')throw Error('DISABLED');
     const [action,reservationId,actorId,certificateId,...rest]=process.argv.slice(2);
-    if(rest.length||!['issue','revoke','due','bootstrap','renewal'].includes(action)||
+    if(rest.length||!['issue','revoke','due','bootstrap','renewal','renewal-plan'].includes(action)||
         (action==='issue'&&(!reservationId||!actorId||certificateId))||
         (action==='revoke'&&(!reservationId||!actorId||!certificateId))||
-        (['due','bootstrap','renewal'].includes(action)&&(reservationId||actorId||certificateId)))throw Error('INVALID_ARGS');
+        (['due','bootstrap','renewal','renewal-plan'].includes(action)&&(reservationId||actorId||certificateId)))throw Error('INVALID_ARGS');
     if(action==='renewal'&&process.env.MKM_CERT_RENEWAL_SIGN_ENABLED!=='1')throw Error('DISABLED');
+    if(action==='renewal-plan'&&process.env.MKM_CERT_RENEWAL_PLAN_ENABLED!=='1')throw Error('DISABLED');
     const pool=new Pool({...agentDatabaseConfig({
         WIREGUARD_AGENT_DB_SOCKET:process.env.MKM_CERT_DB_SOCKET,
         WIREGUARD_AGENT_DB_NAME:process.env.MKM_CERT_DB_NAME,
@@ -40,7 +42,8 @@ async function main(){
         const result=action==='issue'?await service.issue({reservationId,actorId,csr:await readCsr()}):
             action==='revoke'?await service.revoke({reservationId,actorId,certificateId}):
             action==='bootstrap'?await processCertificateJobs(pool,service):
-            action==='renewal'?await processRenewalJobs(pool,signer,{enabled:true}):await service.due();
+            action==='renewal'?await processRenewalJobs(pool,signer,{enabled:true}):
+            action==='renewal-plan'?await createRenewalPlanner(pool,{enabled:true}).planDue():await service.due();
         console.log(JSON.stringify(result));
     }finally{await pool.end();}
 }

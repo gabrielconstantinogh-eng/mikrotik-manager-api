@@ -1,0 +1,23 @@
+# OPT-IN: use instead of isolation.nft only after renewal homologation.
+# Load ONLY in the dedicated namespace, never in the host namespace.
+table inet mkm_isolation {
+    chain input {
+        type filter hook input priority filter; policy drop;
+        iifname "lo" accept
+        iifname "mkm-hub" ip saddr 10.10.0.0/24 ct state established,related accept
+        # Opt-in alternative: proof and renewal listener only.
+        iifname "mkm-hub" ip saddr 10.10.0.4-10.10.0.254 ip daddr 10.10.0.1 tcp dport { 8787, 8788 } accept
+        iifname "mkm-hub" counter drop
+    }
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+        counter drop
+    }
+    chain output {
+        type filter hook output priority filter; policy drop;
+        oifname "lo" accept
+        oifname "mkm-hub" ip saddr 10.10.0.1 ip daddr 10.10.0.4-10.10.0.254 tcp sport { 8787, 8788 } ct state established accept
+        oifname "mkm-hub" ip daddr 10.10.0.0/24 tcp dport { 22, 8291, 8443 } accept
+        oifname "mkm-hub" ip daddr 10.10.0.0/24 icmp type echo-request accept
+    }
+}

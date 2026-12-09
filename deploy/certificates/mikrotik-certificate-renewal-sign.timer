@@ -1,0 +1,11 @@
+[Unit]
+Description=MikroTik Manager - timer renovacao TLS (sign)
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+Unit=mikrotik-certificate-renewal-sign.service
+
+[Install]
+WantedBy=timers.target

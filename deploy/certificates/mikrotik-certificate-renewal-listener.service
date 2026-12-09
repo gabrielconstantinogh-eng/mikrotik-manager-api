@@ -1,0 +1,40 @@
+[Unit]
+Description=MikroTik Manager - listener de renovacao TLS
+BindsTo=mikrotik-wireguard-hub.service
+After=mikrotik-wireguard-hub.service postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=mkm_certificate_renewal
+Group=mkm_certificate_renewal
+NetworkNamespacePath=/run/netns/mkm-vpn
+# Read-only reference in this service mount namespace; do not widen /run/netns ACL.
+BindReadOnlyPaths=/run/netns/mkm-vpn:/run/mkm-renewal-netns
+WorkingDirectory=/opt/mikrotik-manager/wireguard-agent
+EnvironmentFile=/etc/mikrotik-manager/certificates/certificate-renewal-listener.env
+ExecStart=/usr/bin/node /opt/mikrotik-manager/wireguard-agent/scripts/certificate-renewal-listener.js
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+MemoryMax=128M
+CPUQuota=50%
+TasksMax=32
+UMask=0077
+UnsetEnvironment=PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGPASSWORD PGPASSFILE PGSERVICE PGSERVICEFILE PGSSLMODE NODE_OPTIONS NODE_PATH DB_PASSWORD EQUIPMENT_ENCRYPTION_KEY JWT_SECRET MKM_CERT_CA_KEY
+
+[Install]
+WantedBy=multi-user.target
