@@ -3139,5 +3139,14 @@ Migration 011 vincula equipamentos provisionados às reservas e preserva
 rota legada. Broker TCP restrito a REST 8443 por socket Unix, role
 SQL de leitura própria, TLS verificado fim a fim no cliente REST,
 sem fallback direto. Template systemd desabilitado; integração de
-laboratório ampliada para coleta real. Não implantado, testes pendentes.
+laboratório ampliada para coleta real. Homologado em laboratório, não implantado.
 Ver [arquitetura e homologação](docs/provisionamento-etapa-4-monitoramento.md).
+
+Homologação 08/12/2026: revisão 8b31b3a, 22/22 testes focados
+(652,620 ms) e runtime integrado 1/1 (27,143 s), zero falhas,
+cancelamentos ou skips. Total 23/23 nesta rodada. Migrations 001–011,
+TLS fim a fim, SAN/CA inválidos rejeitados, coleta cpu_load=7 persistida,
+revogação de novas conexões e restauração do peer remanescente.
+Stub Linux, não RouterOS físico; systemd/peer auth/escala pendentes.
+Suíte completa de 326 testes reservada à consolidação futura.
+Próximo marco: certificados TLS e bootstrap seguro.

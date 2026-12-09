@@ -110,3 +110,58 @@ Homologação focada, correções se necessárias. Serviço systemd real,
 peer auth da conta Linux, limites/boot e desempenho seguem
 pendentes. Próxima fase: certificados TLS e bootstrap RouterOS
 com prova de posse, depois assistente e gateway remoto.
+
+## Homologação observada — 08/12/2026 (BRT)
+
+Revisão 8b31b3a executada pelo desenvolvedor na VPS em worktree
+descartável. Testes focados sequenciais; PostgreSQL 16 em Docker,
+sem rede (--network none), socket Unix, autenticação local trust
+exclusiva do laboratório. Runtime em namespaces de montagem e rede
+isolados, conforme procedimento da etapa 3.
+
+| Indicador | Testes focados | Runtime integrado |
+|---|---:|---:|
+| Testes | 22 | 1 |
+| Aprovados | 22 | 1 |
+| Falhas | 0 | 0 |
+| Cancelados | 0 | 0 |
+| Ignorados | 0 | 0 |
+| Duração (ms) | 652,620234 | 27142,941607 |
+
+23/23 aprovados nesta rodada. Sete testes de regressão REST, dez
+do repositório de monitoramento, cinco novos de Monitor Transport e
+runtime ampliado. Teste TLS real: 173,990955 ms; runtime:
+26954,532641 ms de teste. Suíte completa de 326 declarações não
+executada nesta rodada, conforme estratégia de homologação focada.
+
+As asserções do runtime confirmaram migrations 001–011, roles SQL,
+dois handshakes WireGuard, isolamento nftables, vínculo interno
+imutável, HTTPS com SAN IP, seleção de transporte pelo repositório,
+consulta de identidade e coletor de recursos real. O banco confirmou
+uma métrica cpu_load=7 para o equipamento de laboratório. Novas
+conexões foram negadas após desabilitação do monitoramento e
+revogação solicitada; recriação do hub restaurou apenas o peer
+remanescente. Testes focados confirmaram rejeição de SAN incorreto,
+CA não confiável, destino não autorizado, indisponibilidade e
+ausência de fallback direto. O REST de laboratório é stub Linux;
+a senha é fictícia e decrypt é injetado, não teste de criptografia
+em repouso ou de RouterOS físico.
+
+Quatro mensagens "ping: sendmsg: Destination address required"
+precederam a aprovação do runtime, como na etapa 3. Compatíveis
+com aprendizado inicial de endpoint; o log não permite atribuição
+individual. Handshakes e asserções de conectividade/isolamento
+passaram. Aviso npm de install-scripts argon2 sem falha; autenticação
+real da API não avaliada. Rotina de limpeza alcançada, tempo total
+informado de 34s. Não houve verificação independente da limpeza
+ou da saúde operacional posterior. Fonte: saída do desenvolvedor.
+
+Etapa 4 homologada no escopo do laboratório. Não implantar ainda:
+unidades systemd, peer auth da conta Linux, permissões efetivas,
+reboot, escala, RouterOS real, emissão de certificados, bootstrap
+e gateway seguem pendentes. A revogação bloqueia novas conexões,
+não encerra ativamente todos os streams já autorizados.
+Próximo marco: gerenciamento automático de certificados TLS,
+com CA protegida, emissão vinculada à reserva/IP, validação de
+CSR e prova de posse, ciclo de renovação/revogação e homologação
+RouterOS antes de disponibilizar script de ativação.
