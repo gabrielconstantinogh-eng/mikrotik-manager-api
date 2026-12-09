@@ -106,3 +106,33 @@ test('TLS real através do socket preserva CA e SAN IP, credenciais e nega fallb
     await assert.rejects(client().getIdentity(),{code:'MONITOR_TRANSPORT_CONFIG'});
     assert.equal(hits,1);
 });
+
+// The real Unix socket exercises the existing CONNECT/UNAVAILABLE protocol.
+// A fake pending TCP socket avoids relying on an external address or network.
+test('Timeout de TCP remoto autorizado retorna CONNECTION_ERROR e fecha upstream', async t => {
+    const dir=fs.mkdtempSync(join(tmpdir(),'mkm-connect-timeout-'));
+    const path=join(dir,'rest.sock');
+    let upstream, dials=0;
+    const broker=createMonitorBroker({handshakeMs:250,authorize:async()=>true,
+        dial:()=>{dials++;upstream=new net.Socket();return upstream;}});
+    broker.server.listen(path);await once(broker.server,'listening');
+    t.after(()=>{broker.close();fs.rmSync(dir,{recursive:true,force:true});});
+    await assert.rejects(connectMonitorTunnel({id:'42',host:'10.10.0.4',path}),{code:'CONNECTION_ERROR'});
+    assert.equal(dials,1);
+    assert.equal(upstream.destroyed,true);
+});
+
+test('Timeout de autorizacao permanece erro interno e autorizacao tardia nao conecta', async t => {
+    const dir=fs.mkdtempSync(join(tmpdir(),'mkm-auth-timeout-'));
+    const path=join(dir,'rest.sock');
+    let release, dials=0;
+    const pending=new Promise(resolve=>{release=resolve;});
+    const broker=createMonitorBroker({handshakeMs:250,authorize:()=>pending,
+        dial:()=>{dials++;throw Error('unexpected dial');}});
+    broker.server.listen(path);await once(broker.server,'listening');
+    t.after(()=>{release(false);broker.close();fs.rmSync(dir,{recursive:true,force:true});});
+    await assert.rejects(connectMonitorTunnel({id:'42',host:'10.10.0.4',path}),{code:'MONITOR_TRANSPORT_UNAVAILABLE'});
+    release(true);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(dials,0);
+});

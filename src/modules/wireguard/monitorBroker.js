@@ -9,7 +9,8 @@ function createMonitorBroker({ authorize, dial = target => net.createConnection(
         if(active.size>=maxSessions){client.on('error',()=>{});client.end('BUSY\n');return;}
         active.add(client);
         let upstream,closed=false,buffer=Buffer.alloc(0),phase='request';
-        const timer=setTimeout(()=>fail('UNAVAILABLE'),handshakeMs);
+        // Only an authorized, pending remote TCP connection is an equipment outage.
+        const timer=setTimeout(()=>fail(phase==='connecting'?'CONNECT':'UNAVAILABLE'),handshakeMs);
         const lifetime=setTimeout(()=>finish(),lifetimeMs);
         function finish(){
             if(closed)return;

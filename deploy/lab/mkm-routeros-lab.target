@@ -1,0 +1,13 @@
+[Unit]
+Description=MKM RouterOS Lab - inicializacao agrupada
+Requires=postgresql@16-mkm_lab.service mikrotik-wireguard-hub.service
+Requires=mikrotik-bootstrap-proof.service mikrotik-monitor-transport.service
+Requires=mikrotik-wireguard-agent.timer mikrotik-certificate-bootstrap.timer
+Requires=mkm-lab-api.service mkm-lab-monitor.service
+After=postgresql@16-mkm_lab.service mikrotik-wireguard-hub.service
+After=mikrotik-bootstrap-proof.service mikrotik-monitor-transport.service
+After=mikrotik-wireguard-agent.timer mikrotik-certificate-bootstrap.timer
+After=mkm-lab-api.service mkm-lab-monitor.service
+
+[Install]
+WantedBy=multi-user.target
