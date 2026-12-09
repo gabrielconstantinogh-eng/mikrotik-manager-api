@@ -123,3 +123,26 @@ Depois, laboratório PostgreSQL/socket isolado da etapa 5:
 Esperado 7/7 e 1/1. Suíte completa 339 declarações, não executada.
 Nenhum novo pacote NPM. Testes não executados pelo assistente.
 Nenhum deploy, migrations operacionais ou mudança na VPN legada.
+
+## Homologação parcial e correção de encerramento — 08/12/2026
+
+Revisão c75a070: testes focados 7/7, 575,023 ms, sem falhas
+ou skips. Runtime integrado cancelado pelo timeout global de
+90s (90,226s de suíte); cinco mensagens ping Destination address
+required. Nenhuma asserção específica identificada pelo log,
+não é homologação do runtime. Limpeza foi alcançada; não
+verificada independentemente.
+
+Revisão corretiva: listener HTTP de prova com conexões curtas,
+forceCloseConnections, keep-alive de 1s, máximo uma requisição
+por socket, encerramento explícito com prazo de 8s e código
+não zero em falha. Runtime usa Connection: close, aguarda
+encerramento de processos com prazo de 10s e falha explícita
+se excedido; marcadores de fase sem segredos. Timeout global
+permanece 90s. Acrescentado teste real de encerramento com
+conexão HTTP incompleta. Hipótese de bloqueio no encerramento
+é plausível, ainda não confirmada pelos logs originais.
+Nenhuma alteração nas regras de autorização, SQL, script
+RouterOS ou isolamento. Esperado 8/8 focados e 1/1 runtime.
+Suíte completa passa a 340 declarações. Testes novos pendentes,
+nenhuma implantação operacional.

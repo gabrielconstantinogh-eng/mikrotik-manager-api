@@ -1,9 +1,7 @@
-const Fastify=require('fastify');
+const {createProofApp}=require('../src/modules/bootstrap/bootstrapProofApp');
 const fs=require('node:fs');
-const rateLimit=require('@fastify/rate-limit');
 const {Pool}=require('pg');
 const {agentDatabaseConfig}=require('../src/modules/wireguard/wireguardAgentDatabase');
-const {proofRoutes}=require('../src/modules/bootstrap/bootstrapRoutes');
 async function main(){
     if(process.env.MKM_BOOTSTRAP_PROOF_ENABLED!=='1')return;
     // Never bind to the legacy hub even if it has the same IP.
@@ -16,11 +14,26 @@ async function main(){
         WIREGUARD_AGENT_DB_PORT:process.env.MKM_BOOTSTRAP_DB_PORT
     }),user:'mkm_bootstrap_proof',max:2,statement_timeout:3000});
     pool.on('error',()=>{console.error('Bootstrap proof: DB indisponível.');});
-    const app=Fastify({logger:false,trustProxy:false,bodyLimit:1024,requestTimeout:5000,connectionTimeout:5000});
-    await app.register(rateLimit,{global:false});
-    await app.register(proofRoutes,{pool});
-    const close=async()=>{await app.close();await pool.end();};
-    process.once('SIGTERM',()=>void close());process.once('SIGINT',()=>void close());
+    const app=await createProofApp({pool});
+    let closing;
+    function close(){
+        if(closing)return closing;
+        closing=(async()=>{
+            // A stuck shutdown must be visible, never a successful stop.
+            const deadline=setTimeout(()=>{
+                console.error('Bootstrap proof: encerramento excedeu o prazo.');
+                process.exit(1);
+            },8000);
+            try{await app.close();await pool.end();}
+            finally{clearTimeout(deadline);}
+        })();
+        return closing;
+    }
+    const onSignal=()=>{void close().catch(()=>{
+        console.error('Bootstrap proof: falha no encerramento.');
+        process.exit(1);
+    });};
+    process.once('SIGTERM',onSignal);process.once('SIGINT',onSignal);
     try{await app.listen({host:'10.10.0.1',port:8787});console.log('Bootstrap proof pronto.');}
     catch(e){await close();throw e;}
 }

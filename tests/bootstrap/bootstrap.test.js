@@ -117,3 +117,25 @@ test('Listener de prova ignora cabeçalhos de origem e não oferece rotas públi
     assert.equal(source,'10.10.0.5');
     assert.equal((await app.inject({method:'POST',url:'/provisioning/bootstrap/claim',payload:claim})).statusCode,404);
 });
+
+
+test('Listener de prova encerra mesmo com conexão HTTP incompleta',async t=>{
+    const net=require('node:net');
+    const {once}=require('node:events');
+    const {createProofApp}=require('../../src/modules/bootstrap/bootstrapProofApp');
+    const app=await createProofApp({prove:async()=>({status:'tunnel_proven'})});
+    await app.listen({host:'127.0.0.1',port:0});
+    const accepted=once(app.server,'connection');
+    const socket=net.connect(app.server.address().port,'127.0.0.1');
+    socket.on('error',()=>{});
+    t.after(()=>{socket.destroy();});
+    await once(socket,'connect');
+    await accepted;
+    socket.write('POST /proof HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100\r\n');
+    let timer;
+    try{
+        await Promise.race([app.close(),new Promise((_,reject)=>{
+            timer=setTimeout(()=>reject(Error('Listener não encerrou em 2s')),2000);
+        })]);
+    }finally{clearTimeout(timer);socket.destroy();}
+});

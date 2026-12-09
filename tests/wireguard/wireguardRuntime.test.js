@@ -33,6 +33,26 @@ function counter(chain){
     return rules.nftables.flatMap(item=>item.rule?.expr??[])
         .reduce((sum,expr)=>sum+(expr.counter?.packets??0),0);
 }
+// Wait for a bounded, successful shutdown. Never wait for an exit
+// event that has already occurred, and never count SIGKILL as success.
+async function stopChild(child,label){
+    if(child.exitCode!==null||child.signalCode!==null){
+        assert.equal(child.exitCode,0,label+' exited before requested stop');
+        return;
+    }
+    let timer;
+    try{
+        const exited=once(child,'exit');
+        assert.ok(child.kill('SIGTERM'),label+' SIGTERM failed');
+        const [code,signal]=await Promise.race([exited,new Promise((_,reject)=>{
+            timer=setTimeout(()=>reject(Error(label+' shutdown timeout (10s)')),10000);
+        })]);
+        assert.ok(code===0||(code===null&&signal==='SIGTERM'),label+' shutdown failed: '+code+'/'+signal);
+    }catch(error){
+        if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');
+        throw error;
+    }finally{clearTimeout(timer);}
+}
 function startTcp(t,namespace){
     const child=spawn(IP,['netns','exec',namespace,process.execPath,'-e',
         "const net=require('node:net');let n=0;for(const p of [8443,8080])net.createServer(s=>s.end('ok')).listen(p,'0.0.0.0',()=>{if(++n===2)console.log('ready')})"],
@@ -77,6 +97,7 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
     await admin.query(readFileSync(join(deployment,'monitor-transport-role.sql'),'utf8'));
     await admin.query(readFileSync(resolve(root,'deploy/certificates/certificate-manager-role.sql'),'utf8'));
     await admin.query(readFileSync(resolve(root,'deploy/bootstrap/bootstrap-role.sql'),'utf8'));
+    console.log('[runtime] migrations 001-013 e roles aplicadas');
     const restricted=new Client({host:socket,port:5432,user:'mkm_wireguard_agent',database,connectionTimeoutMillis:3000});
     await restricted.connect();
     t.after(()=>restricted.end());
@@ -100,7 +121,7 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
     const namespaces=[];
     const children=[];
     t.after(()=>{
-        for(const child of children) if(child.exitCode===null)child.kill('SIGTERM');
+        for(const child of children) if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');
         for(const name of namespaces.reverse()){
             try{ip('netns','del',name);}catch{}
         }
@@ -150,6 +171,7 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
     };
     assert.equal(run().installed,2);
     assert.equal(run().installed,2);
+    console.log('[runtime] claim e instalação de dois peers OK');
     const observed=async()=>(await admin.query('SELECT observed_state FROM provisioning_wireguard_peers ORDER BY reservation_id')).rows.map(r=>r.observed_state);
     assert.deepEqual(await observed(),['installed','installed']);
 
@@ -159,6 +181,7 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
         ping('mkm-vpn',client.address,10);
         assert.match(ns(client.name,'wg','show',client.iface,'latest-handshakes'),/\s[1-9]\d*\s*$/);
     }
+    console.log('[runtime] handshakes e ping OK; iniciando listener');
     const proof=spawn(IP,['netns','exec','mkm-vpn',process.execPath,resolve(root,'scripts/bootstrap-proof.js')],{
         env:{PATH:'/usr/sbin:/usr/bin:/sbin:/bin',MKM_BOOTSTRAP_PROOF_ENABLED:'1',
             MKM_BOOTSTRAP_DB_SOCKET:socket,MKM_BOOTSTRAP_DB_NAME:database},stdio:['ignore','pipe','pipe']
@@ -170,13 +193,17 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
         proof.once('exit',()=>{clearTimeout(timer);reject(Error('Proof listener exited'));});
         proof.stdout.once('data',()=>{clearTimeout(timer);resolve();});
     });
+    console.log('[runtime] listener de prova pronto');
     const ask=(client,id,proofToken)=>JSON.parse(cmd(IP,['netns','exec',client.name,process.execPath,'-e',
-        "const http=require('node:http'),fs=require('node:fs');const body=fs.readFileSync(0);const r=http.request({host:'10.10.0.1',port:8787,path:'/proof',method:'POST',headers:{'Content-Type':'application/json','Content-Length':body.length}},s=>{let b='';s.on('data',x=>b+=x);s.on('end',()=>console.log(JSON.stringify({code:s.statusCode,body:JSON.parse(b)})))});r.setTimeout(5000,()=>r.destroy());r.on('error',()=>process.exit(1));r.end(body);"
+        "const http=require('node:http'),fs=require('node:fs');const body=fs.readFileSync(0);const r=http.request({host:'10.10.0.1',port:8787,path:'/proof',method:'POST',agent:false,headers:{'Content-Type':'application/json','Content-Length':body.length,'Connection':'close'}},s=>{let b='';s.on('data',x=>b+=x);s.on('end',()=>console.log(JSON.stringify({code:s.statusCode,body:JSON.parse(b)})))});r.setTimeout(5000,()=>r.destroy());r.on('error',()=>process.exit(1));r.end(body);"
     ],{input:JSON.stringify({id,proofToken})}));
     assert.equal(ask(clients[1],clients[0].id,clients[0].proofToken).code,403);
+    console.log('[runtime] prova de outro peer rejeitada');
     assert.equal(ask(clients[0],clients[0].id,issueToken().token).code,403);
+    console.log('[runtime] token incorreto rejeitado');
     assert.equal(ask(clients[0],clients[0].id,clients[0].proofToken).body.status,'tunnel_proven');
     assert.equal(ask(clients[0],clients[0].id,clients[0].proofToken).code,200);
+    console.log('[runtime] prova e retry válidos');
     assert.equal((await bootstrap.status(clients[0].id)).status,'tunnel_proven');
     assert.equal((await bootstrap.status(clients[1].id)).status,'peer_installed');
     const proofRole=new Client({host:socket,user:'mkm_bootstrap_proof',database});
@@ -184,7 +211,10 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
     t.after(()=>proofRole.end());
     await assert.rejects(proofRole.query('SELECT proof_hash FROM provisioning_bootstrap_sessions'),{code:'42501'});
     await assert.rejects(proofRole.query("UPDATE provisioning_wireguard_peers SET desired_state='absent'"),{code:'42501'});
-    const proofEnded=once(proof,'exit');proof.kill('SIGTERM');await proofEnded;
+    console.log('[runtime] role restrita OK; encerrando listener');
+    await stopChild(proof,'Bootstrap Proof');
+    assert.equal(proof.exitCode,0,'Bootstrap Proof deve encerrar normalmente');
+    console.log('[runtime] listener encerrado');
     const inputBefore=counter('input');
     fails(()=>ping(clients[0].name,'10.10.0.1'));
     assert.ok(counter('input')>inputBefore);
@@ -211,8 +241,8 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
 
     // Replace the plaintext TCP fixture with a TLS-authenticated RouterOS stub.
     const plain=children[0];
-    const ended=once(plain,'exit');
-    plain.kill('SIGTERM');await ended;
+    await stopChild(plain,'TCP fixture');
+    console.log('[runtime] isolamento e vínculo OK');
     const keyFile=join(dir,'rest.key'),certFile=join(dir,'rest.pem');
     const caKey=join(dir,'ca.key'),caFile=join(dir,'ca.pem'),csrFile=join(dir,'rest.csr');
     cmd('/usr/bin/openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','365',
@@ -293,7 +323,8 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
     // Even if presented with an outdated local policy, the broker denies a revoked peer.
     await assert.rejects(createClient({...credentials,getCertificateFingerprints:async()=>[issued.fingerprint_sha256]}).getIdentity(),{code:'MONITOR_TRANSPORT_DENIED'});
     // End broker before recreating the namespace; its process pins the old namespace.
-    const brokerEnded=once(broker,'exit');broker.kill('SIGTERM');await brokerEnded;
+    console.log('[runtime] TLS, coleta e revogação OK; encerrando broker');
+    await stopChild(broker,'Monitor Transport');
     // Keep the existing recovery/revocation assertions: use second peer for
     // restoration, and verify the first stays revoked.
     ip('-n','mkm-vpn','link','del','dev','mkm-hub');
@@ -313,4 +344,5 @@ test('Runtime integrado: bootstrap, prova WireGuard, TLS, coleta e expiração',
     assert.equal(run().absent,2);
     assert.equal((await bootstrap.status(clients[1].id)).status,'aborted');
     assert.equal(ns('mkm-vpn','wg','show','mkm-hub','peers').trim(),'');
+    console.log('[runtime] recuperação e expiração OK');
 });
