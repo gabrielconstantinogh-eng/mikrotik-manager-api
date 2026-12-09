@@ -18,3 +18,21 @@ Funções executadas apenas por DBA local autorizado; actor ID registra o operad
 - Migrations 001 a 025 validadas em PostgreSQL descartavel.
 - Revogacao, isolamento e quarentena validados.
 - Nenhuma alteracao no laboratorio ativo.
+
+## Homologacao operacional — 09/12/2026
+
+- REAL_WIREGUARD_PEERS_INSTALLED_OK.
+- REVOCATION_AND_QUARANTINE_OK.
+- REAL_WIREGUARD_PEERS_REMOVED_OK.
+- REAL_KERNEL_RELEASE_AND_HISTORY_OK.
+- LIFECYCLE_REAL_KERNEL_OK.
+- MIGRATION_025_LAB_OK.
+- MikroTik fisico preservado e monitoramento online.
+- Quatro timers de renovacao com disparos recorrentes.
+- Certificado ativo ID 2 preservado.
+- Backup: /root/mkm-8c2-4-deploy.VxN8di.
+
+Ciclo de vida central homologado no kernel real descartavel.
+Operacoes administrativas locais, sem endpoint destrutivo publico.
+Limpeza fisica no RouterOS e integracao ao desktop permanecem
+pendentes. Expiracao ainda nao possui agendamento proprio.
