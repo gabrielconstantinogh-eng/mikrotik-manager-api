@@ -1030,3 +1030,39 @@ git diff --check sem saída. PostgreSQL descartável apenas; migration
 033 ainda não aplicada ao lab físico. Escopo do lab permanece WinBox.
 Próxima entrega: preparador OpenSSH no desktop com pin RSA estrito,
 autenticação humana por chave local/agent e nenhum segredo em argv.
+
+### Etapa 10.4D — atualização física restrita ao SSH
+
+Mint, commit 158c311: 59 testes (26 gateway e 33 terminal), todos
+aprovados, zero falhas/ignorados. Warning MODULE_TYPELESS_PACKAGE_JSON
+não impeditivo; não alterar package.json global por esse motivo.
+deploy/gateway/physical-lab-ssh.sh LAB-FINAL-3-4-SSH confirma
+cluster lab 55432, migration 032, operador 1, ausência de claims ou
+tickets válidos pendentes, serviço/flags/drop-in esperados. Obtém
+a chave RSA pública apresentada pelo roteador via ssh-keyscan no
+namespace e compara com o pin previamente matriculado (não TOFU,
+não autentica usuário, não regenera chave). Em divergência recusa
+antes de alterar o ambiente. Backup custom root-only e drop-in.
+Release root-owned separado /opt/mkm-gateway-lab-api-033,
+sem .env ou segredos copiados. Para só API lab, aplica migration
+033, inicia novo release com configuração anterior e verifica
+saúde, grupo, socket, HTTP 401 e PID produção/broker inalterados.
+Última transação amplia CHECK local para WinBox e SSH exclusivamente
+equipamento 3/reserva 4, preservando autorização operador 1.
+Sem restart do broker, alterações de HBA/Nginx ou RouterOS.
+Falha após início da alteração tenta restaurar drop-in/API anterior;
+033 é retrocompatível e pode permanecer aplicada; não restaurar
+dump automaticamente nem repetir instalador cegamente. A nova
+restrição só é aplicada no commit final. Instalador ainda não
+executado na VPS; backup/listagem não substitui prova de restore.
+
+Prova física: identidade humana temporária criada manualmente
+pelo operador no roteador, grupo read,ssh, address 10.10.0.1/32,
+chave pública Ed25519 pessoal importada manualmente e privada
+mantida no Mint protegida por passphrase e ssh-agent. Não criar
+conta administrativa no provisionamento, não utilizar mkm-maintenance,
+não alterar password-authentication=no. Teste via terminal integrado
+com /system identity print, depois fechar e verificar recibos.
+Remover chave/conta/grupo temporários ao final. Handshake real e
+revogação ativa ainda pendentes; política do cliente rejeita pin
+divergente, prova negativa de handshake ainda não executada.
