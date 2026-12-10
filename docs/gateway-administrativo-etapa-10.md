@@ -188,3 +188,50 @@ sockets Unix temporários no mesmo processo, com verificador simulado.
 A execução separada do guardião em systemd, permissões efetivas,
 roteamento sob UID do broker e reconciliação de sessões/reutilização do IP
 continuam pendentes. Não habilitar tráfego real até homologar esses pontos.
+
+### Homologação do protocolo do guardião
+
+VPS, Node 26.13.1, commit 05b7210: 32 aprovados, um opt-in de kernel
+ignorado e nenhuma falha; git diff --check sem saída. Permissões reais
+systemd ainda não homologadas. Sem instalações em ambiente ativo.
+
+### Barreira persistente de ciclo de vida — migration 031
+
+O bloqueio de reserva 704008 continua sendo compartilhado entre emissão,
+resgate, enqueue de desprovisionamento e ciclo de vida. A migration 031
+mantém os critérios existentes de finalização da migration 025 e adiciona
+mkm_gateway_unclosed: qualquer sessão resgatada (claimed_at preenchido)
+sem ended_at impede finalizar isolamento ou liberar o endereço. O worker
+recebe waiting no caminho normal, sem alterar o contrato HTTP. Trigger
+defensivo impede atualização de isolated_at/released_at enquanto houver
+essa barreira. A remoção do peer e revogação de credenciais continuam
+possíveis durante isolating, sem liberação do IP. Ao solicitar
+desprovisionamento, tickets ainda não resgatados são invalidados com
+recibo de auditoria; não se cria recibo fictício de sessão resgatada.
+
+O broker aguarda os eventos close dos dois sockets locais antes de
+chamar mkm_gateway_end e só conclui close() após drenar resgates e
+tentativas de recibo pendentes. O supervisor deverá impor limite de
+shutdown; se ocorrer crash, indisponibilidade do banco ou recibo perdido,
+a reserva permanece bloqueada até reconciliação confiável. Prazo expirado,
+logout, processo ausente e observação de peer ausente não são substitutos
+do encerramento. O recibo atesta fechamento local por transporte confiável,
+não logout no RouterOS, nem esvaziamento de todos os pacotes na rede.
+O acesso SQL do transporte deve continuar restrito e o dono do banco é
+considerado confiável. A barreira depende do fluxo de claim autorizado;
+não impede alterações fora do sistema por administrador root/DBA.
+
+Homologação proposta: 34 aprovados + 1 opt-in ignorado na suite Node,
+seguida de MIGRATIONS_001_031_OK, GATEWAY_AUTHORIZATION_POSTGRES_OK e
+GATEWAY_LIFECYCLE_FENCE_OK no PostgreSQL descartável. A fixture SQL
+simula observação de kernel e recibos, testa duas sessões resgatadas,
+expiração/logout, invalidação de ticket pendente, espera da fila,
+bloqueio de liberação direta e archive/purge após ambos os recibos.
+O teste Node atrasa o evento close local e verifica drenagem de recibos.
+Não há prova integrada de encerramento com kernel e PostgreSQL reais
+em uma única execução, nem teste concorrente multi-conexão nesta entrega.
+
+Próximo: runtime do broker não privilegiado, integração com o guardião,
+reconciliação segura de órfãos, revogação persistente de operadores e
+homologação integrada. Não ativar serviços ou tráfego administrativo real
+antes desses pontos. Nenhuma alteração ao banco ativo nesta entrega.
