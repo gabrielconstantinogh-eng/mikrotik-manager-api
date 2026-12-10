@@ -122,7 +122,9 @@ function createGatewayBroker({
             buffer.fill(0);
             buffer = Buffer.alloc(0);
             phase = 'claiming';
-            client.pause();
+            // Keep reading while authorization is pending so FIN and any
+            // premature application bytes are observed immediately.
+            // receive() rejects all data until the acknowledgement.
             pendingClaim = true;
             try {
                 const result = await repository.claim(request);
