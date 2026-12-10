@@ -1066,3 +1066,45 @@ com /system identity print, depois fechar e verificar recibos.
 Remover chave/conta/grupo temporários ao final. Handshake real e
 revogação ativa ainda pendentes; política do cliente rejeita pin
 divergente, prova negativa de handshake ainda não executada.
+
+### Etapa 10.4E — autenticação humana por senha ou chave pessoal
+
+Prova física 10/12/2026: captura do terminal integrado com prompt
+[mkm-ssh-lab@LAB-MIKROTIK], RouterOS 7.22.2, confirma handshake e
+autenticação SSH por chave humana no gateway. Os marcadores da
+implantação 033 e recibos SSH ainda não foram enviados; não presumir
+homologação de todos os passos ou do encerramento.
+
+Decisão do responsável: mesma identidade humana do WinBox quando
+ela possuir policy ssh; senha digitada no prompt nativo OpenSSH,
+sem cadastro, geração ou armazenamento de credencial humana pelo SaaS.
+Chaves pessoais são opcionais e continuam sob gestão do técnico.
+mkm-monitor e mkm-maintenance permanecem identidades técnicas distintas.
+Provisionamento completo com matrícula SSH passa a aceitar política
+yes-if-no-key exclusivamente se PROVISIONING_ENABLED,
+MKM_ADMIN_GATEWAY_ENABLED, MKM_GATEWAY_STREAM_ENABLED,
+MKM_BOOTSTRAP_DELIVERY_ENABLED, MKM_ENROLLMENT_ENABLED e
+MKM_GATEWAY_SSH_PASSWORD_PROVISIONING_ENABLED forem 1.
+Sem a última flag (nova, desligada por padrão), permanece no.
+Não usar password-authentication=yes. Não criar usuário/grupo humano.
+A instalação verifica exatamente uma chave SSH de manutenção após
+importação e antes de configurar política/habilitar o serviço.
+Mantém senha aleatória técnica já existente, firewall restrito
+hub /32, strong-crypto=yes, forwarding-enabled=no, porta 22,
+serviço restrito ao hub. A política é global no RouterOS:
+usuários elegíveis sem chave passam a poder autenticar por senha,
+incluindo mkm-maintenance caso sua chave seja removida futuramente.
+Por isso preservar a chave técnica, senha aleatória não divulgada
+e revisar senhas fortes/permissões de todas as contas SSH antes de
+habilitar; não prometer key-only independente da presença da chave.
+Não modifica equipamentos já provisionados automaticamente.
+Para LAB-FINAL, alteração local assistida após backup, validação
+da tag da reserva, chave técnica, serviço restrito, strong crypto
+e forwarding desabilitado; testar com conta humana sem chave e
+senha forte. Rollback local password-authentication=no.
+Não utilizar admin/admin. Confirmar que manutenção continua operando.
+A flag automática ainda não deve ser habilitada antes de prova
+física do novo script; nenhuma alteração de runtime ou produção
+nesta rodada. Três novos testes de geração; não executam RouterOS.
+Cleanup continua desabilitando SSH gerenciado, sem restaurar
+configurações globais antigas. Sem migrations ou dependências novas.
