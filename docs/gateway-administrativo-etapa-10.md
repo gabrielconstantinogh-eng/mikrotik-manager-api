@@ -38,5 +38,27 @@ Implementar controle de concorrência/quotas, expurgo de tickets expirados, reco
 de sessões órfãs, revogação persistente e irrevogável mesmo se operador for reabilitado,
 auditoria de conexão efetiva, timeout de inatividade (proposta de 15 min) e credenciais
 administrativas distintas. O recibo de resgate não significa login no RouterOS.
-Testes de corrida concorrente e de transporte real serão necessários. A migration e
-a fixture ainda aguardam homologação na VPS.
+Testes de corrida concorrente e de transporte real serão necessários. A migration e a fixture foram homologadas na VPS: MIGRATIONS_001_030_OK e
+GATEWAY_AUTHORIZATION_POSTGRES_OK; quatro testes Node aprovados.
+
+## Incremento HTTP — emissão autenticada
+
+Rota POST /gateway/tickets, habilitada exclusivamente quando PROVISIONING_ENABLED=1
+e MKM_ADMIN_GATEWAY_ENABLED=1. Manter a segunda flag ausente/desligada até homologar
+o transporte. Corpo JSON estrito: equipmentId como string decimal canônica e protocol
+winbox ou ssh. Identidade vem de sub/sid do JWT autenticado, não do corpo. Limite
+inicial: dez pedidos por minuto por usuário, corpo até 1024 bytes. Resposta 201 com
+id, ticket e expiresAt; Cache-Control: no-store. Resposta 403 para alvo ou operador
+inelegível, 400 para corpo inválido e 503 para erro interno, sem diagnóstico sensível.
+O serviço encaminha apenas o digest para a função SQL. Não há rota pública de
+resgate nem de proxy TCP nesta entrega.
+
+Arquivos de grants em deploy/gateway separados por API e transporte. DBA deve usar
+roles distintas, não proprietárias do schema, sem privilégios herdados que quebrem
+a separação. Não executar grants nesta homologação de rotas. Não habilitar flag,
+não cadastrar operadores em banco ativo e não reiniciar serviços nesta entrega.
+
+Testes Node usam Fastify inject, JWT real de fixture e pool simulado; não atestam
+conexão HTTP com a VPS, quotas distribuídas ou integração com o transporte.
+A próxima fase implementará o broker isolado, a prova de identidade no kernel
+e o gerenciamento real de conexões, com fechamento em caso de falha.
