@@ -1,13 +1,14 @@
 const fs = require('node:fs');
+const {deploymentProfile}=require('../../config/deploymentProfile');
 
 const SAFE_CODES = new Set([
     'INVALID_NAMESPACE', 'EACCES', 'EPERM', 'ENOENT', 'ENOTDIR',
     'EADDRINUSE', 'EADDRNOTAVAIL', 'EAFNOSUPPORT', 'EMFILE', 'ENFILE'
 ]);
 
-function assertBootstrapNamespace(stat = fs.statSync) {
+function assertBootstrapNamespace(stat = fs.statSync, profile='lab') {
     const current = stat('/proc/self/ns/net');
-    const expected = stat('/run/netns/mkm-vpn');
+    const expected = stat('/run/netns/'+deploymentProfile(profile).namespace);
     if (current.dev !== expected.dev || current.ino !== expected.ino) {
         throw Object.assign(new Error('Namespace incorreto.'), { code: 'INVALID_NAMESPACE' });
     }
