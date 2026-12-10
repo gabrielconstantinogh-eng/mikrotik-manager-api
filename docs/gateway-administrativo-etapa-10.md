@@ -705,3 +705,51 @@ manual foi homologada por nc; a nova geração e cleanup precisam
 de homologação no RouterOS antes de liberar a flag. Sem migration
 nova, dependência nova, mudança em produção ou implantação nesta
 rodada.
+
+### Regressão do firewall e preparação da implantação
+
+VPS, commit 9939bdb: 58 testes, 55 aprovados, zero falhas,
+3 opt-ins ignorados, incluindo seis novos testes do gerador WinBox,
+git diff --check sem saída. Não equivale à importação física de novo
+.rsc ou à execução do cleanup. LAB-FINAL já tem regra manual testada.
+Flag automática continua desligada.
+
+### Implantação física — fase 1 (banco)
+
+deploy/gateway/physical-lab-db.sh LAB-FINAL-3-4 é um instalador
+restrito ao banco mkm_routeros_lab, socket local porta 55432,
+executado por root no worktree sem .env. Confirma serviço/usuário
+mkm-lab-api, vínculo equipamento 3/reserva 4, peer observado
+instalado, ausência de ciclo de vida/desprovisionamento e TCP 8291.
+Recusa estado inicial diferente de migrations 001–029, role
+transport preexistente ou owner/perfil de API inesperado.
+Não executar na produção.
+
+Primeiro cria backup pg_dump custom em diretório root-only
+/root/mkm-gateway-lab-backup.*, lista pg_restore e SHA256SUMS.
+A listagem verifica legibilidade do catálogo, não um restore
+integral. Não compartilhar dump (contém dados sensíveis).
+Aplica 030–032 em uma transação única com lock_timeout 5 s,
+statement_timeout 60 s por instrução e lock na tabela migrations.
+Retira delimitadores BEGIN/COMMIT dos arquivos somente após
+verificá-los. Em erro SQL, rollback de toda a transação.
+Não repetir cegamente se a transação já foi concluída.
+
+Adiciona CHECK local gateway_physical_lab_scope limitando qualquer
+recibo de sessão a equipment_id=3, reservation_id=4, protocol=winbox.
+É uma restrição de laboratório, NÃO migration universal; remover
+somente em futura promoção revisada. Um pedido elegível fora do
+escopo poderá retornar erro genérico de emissão em vez de 403.
+Cria role PostgreSQL mkm_gateway_transport NOLOGIN, sem herança,
+sem privilégios administrativos. Grant de emissão só a mkm_lab_api,
+claim/live/end/start_allowed só ao transporte; verifica separação
+e retira grants diretos default nas novas tabelas/sequence.
+Verifica alvo elegível sem exibir chave, startup sem sessões órfãs,
+allowlist vazia e role ainda NOLOGIN. Nenhum operador habilitado,
+nenhum pg_hba alterado, nenhuma unit instalada ou reiniciada.
+A criação de role é global ao cluster PostgreSQL do lab, não
+uma role Linux. Alterações de HBA, runtime e ativação da role
+serão etapa seguinte, após revisar o caminho HBA efetivo e ID
+de usuário escolhido pelo operador. Não autorizar todos os usuários.
+Scripts ainda não executados no ambiente ativo; somente migrations
+individuais homologadas no laboratório descartável anteriormente.
