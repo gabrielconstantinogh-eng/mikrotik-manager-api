@@ -1,0 +1,15 @@
+[Unit]
+Description=MKM private administrative gateway transport socket
+BindsTo=mikrotik-wireguard-hub.service
+After=mikrotik-wireguard-hub.service
+
+[Socket]
+ListenStream=/run/mkm-gateway-broker.sock
+FileDescriptorName=gateway
+SocketUser=root
+SocketGroup=mkm_gateway_frontend
+SocketMode=0660
+Accept=no
+Backlog=16
+RemoveOnStop=yes
+Service=mikrotik-gateway-broker.service
