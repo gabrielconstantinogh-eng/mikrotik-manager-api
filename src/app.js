@@ -71,6 +71,16 @@ app.decorate('authenticate', async function (request, reply) {
             global: false
         });
 
+        const gatewayEnabled = process.env.PROVISIONING_ENABLED === '1' &&
+            process.env.MKM_ADMIN_GATEWAY_ENABLED === '1';
+        const gatewayStreamEnabled = gatewayEnabled &&
+            process.env.MKM_GATEWAY_STREAM_ENABLED === '1';
+        // WebSocket plugin must be installed before the HTTP routes.
+        if (gatewayStreamEnabled) {
+            const { websocketOptions } = require('./modules/gateway/gatewayStreamRoutes');
+            await app.register(require('@fastify/websocket'), websocketOptions());
+        }
+
         await app.register(authRoutes);
 
         await app.register(equipmentRoutes);
@@ -86,10 +96,13 @@ app.decorate('authenticate', async function (request, reply) {
             }
         }
 
-        // Control plane only. Keep disabled until gateway transport is homologated.
-        if (process.env.PROVISIONING_ENABLED === '1' &&
-            process.env.MKM_ADMIN_GATEWAY_ENABLED === '1') {
+        // Both gateway features are disabled by default.
+        if (gatewayEnabled) {
             await app.register(require('./modules/gateway/gatewayRoutes'), { pool });
+            if (gatewayStreamEnabled) {
+                const { gatewayStreamRoutes } = require('./modules/gateway/gatewayStreamRoutes');
+                await app.register(gatewayStreamRoutes);
+            }
         }
 
         app.get('/health', async (request, reply) => {
