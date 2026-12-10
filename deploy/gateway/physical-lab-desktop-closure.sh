@@ -33,10 +33,10 @@ broker_sockets() {
 }
 capture_pair() {
     local sockets
-    sockets="$(broker_sockets)"
+    sockets="$(broker_sockets)" || return 1
     for port in 22 8291; do
         printf '%s\n' "$sockets" | awk -v port="$port" \
-            '$1=="ESTAB" && $5=="10.10.0.4:"port {n++} END {exit n!=1}'
+            '$1=="ESTAB" && $5=="10.10.0.4:"port {n++} END {exit n!=1}' || return 1
     done
     scalar "WITH active AS (
       SELECT * FROM public.gateway_sessions WHERE claimed_at IS NOT NULL AND ended_at IS NULL
