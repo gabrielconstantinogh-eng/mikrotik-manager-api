@@ -21,9 +21,10 @@ END $$;
 INSERT INTO public.gateway_operators(user_id) VALUES(1),(2);
 CREATE ROLE mkm_gateway_fixture_api NOLOGIN;
 CREATE ROLE mkm_gateway_fixture_transport NOLOGIN;
+CREATE ROLE mkm_gateway_transport NOLOGIN;
 GRANT USAGE ON SCHEMA public TO mkm_gateway_fixture_api,mkm_gateway_fixture_transport;
 GRANT EXECUTE ON FUNCTION public.mkm_gateway_issue(bigint,bigint,bigint,text,bytea) TO mkm_gateway_fixture_api;
-GRANT EXECUTE ON FUNCTION public.mkm_gateway_claim(bigint,bigint,bytea),public.mkm_gateway_live(bigint),public.mkm_gateway_end(bigint,text) TO mkm_gateway_fixture_transport;
+GRANT EXECUTE ON FUNCTION public.mkm_gateway_claim(bigint,bigint,bytea),public.mkm_gateway_live(bigint),public.mkm_gateway_end(bigint,text),public.mkm_gateway_start_allowed() TO mkm_gateway_fixture_transport;
 SET LOCAL ROLE mkm_gateway_fixture_api;
 DO $$ DECLARE x jsonb; h bytea:=decode(repeat('01',32),'hex'); BEGIN
  IF public.mkm_gateway_issue(1,3,1,'winbox',h) IS NOT NULL
@@ -46,6 +47,8 @@ DO $$ DECLARE x jsonb; h bytea:=decode(repeat('01',32),'hex'); BEGIN
  OR x->>'reservationId'<>'1' OR x->>'wgPublicKey' IS NULL THEN RAISE EXCEPTION 'wrong target'; END IF;
  IF public.mkm_gateway_claim(1,1,h) IS NOT NULL OR NOT public.mkm_gateway_live(1) THEN RAISE EXCEPTION 'replay or live failure'; END IF;
  BEGIN PERFORM public.mkm_gateway_issue(1,1,1,'winbox',h); RAISE EXCEPTION 'transport issued'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ IF public.mkm_gateway_start_allowed() THEN RAISE EXCEPTION 'startup over open session'; END IF;
+ BEGIN PERFORM public.mkm_gateway_recover_offline(ARRAY[1::bigint],'BROKER_STOPPED_SOCKETS_CLOSED'); RAISE EXCEPTION 'transport recovered'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 RESET ROLE;
 DO $$ BEGIN
@@ -72,6 +75,9 @@ DO $$ DECLARE x jsonb; BEGIN
  UPDATE public.gateway_operators SET enabled=false WHERE user_id=1;
  IF public.mkm_gateway_live(4) THEN RAISE EXCEPTION 'operator disable not enforced'; END IF;
  UPDATE public.gateway_operators SET enabled=true WHERE user_id=1;
+ IF public.mkm_gateway_live(4) OR NOT EXISTS(SELECT 1 FROM public.gateway_sessions WHERE id=4 AND revoked_at IS NOT NULL AND ended_at IS NULL) THEN RAISE EXCEPTION 'disabled session revived or fence lost'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.gateway_sessions WHERE id=3 AND revoked_at IS NOT NULL AND ended_at IS NULL) THEN RAISE EXCEPTION 'logout revocation not persistent'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.gateway_sessions WHERE id=2 AND revoked_at IS NOT NULL AND ended_at IS NOT NULL AND ticket_hash IS NULL) THEN RAISE EXCEPTION 'logout pending ticket retained'; END IF;
  x:=public.mkm_gateway_issue(1,2,1,'winbox',decode(repeat('05',32),'hex'));
  IF x IS NULL THEN RAISE EXCEPTION 'pending issue'; END IF;
  IF public.mkm_decommission_enqueue(1,1,'archive','ARQUIVAR 1')<>'pending' THEN RAISE EXCEPTION 'decommission setup'; END IF;
@@ -106,7 +112,30 @@ DO $gateway_fence$ BEGIN
  EXCEPTION WHEN check_violation THEN NULL; END;
  IF NOT public.mkm_gateway_end(3,'revoked') THEN RAISE EXCEPTION 'first close receipt missing'; END IF;
  IF public.mkm_decommission_step(1,clock_timestamp())<>'waiting' THEN RAISE EXCEPTION 'second session ignored'; END IF;
- IF NOT public.mkm_gateway_end(4,'revoked') THEN RAISE EXCEPTION 'second close receipt missing'; END IF;
+ -- DBA-only offline recovery: reject invalid evidence, duplicate IDs,
+ -- any live login role and already-ended/missing rows atomically.
+ BEGIN
+  PERFORM public.mkm_gateway_recover_offline(ARRAY[4::bigint],'wrong');
+  RAISE EXCEPTION 'invalid confirmation accepted' USING ERRCODE='P0002';
+ EXCEPTION WHEN raise_exception THEN NULL; END;
+ BEGIN
+  PERFORM public.mkm_gateway_recover_offline(ARRAY[4::bigint,4::bigint],'BROKER_STOPPED_SOCKETS_CLOSED');
+  RAISE EXCEPTION 'duplicate accepted' USING ERRCODE='P0002';
+ EXCEPTION WHEN raise_exception THEN NULL; END;
+ ALTER ROLE mkm_gateway_transport LOGIN;
+ BEGIN
+  PERFORM public.mkm_gateway_recover_offline(ARRAY[4::bigint],'BROKER_STOPPED_SOCKETS_CLOSED');
+  RAISE EXCEPTION 'online role accepted' USING ERRCODE='P0002';
+ EXCEPTION WHEN raise_exception THEN NULL; END;
+ ALTER ROLE mkm_gateway_transport NOLOGIN;
+ BEGIN
+  PERFORM public.mkm_gateway_recover_offline(ARRAY[4::bigint,3::bigint],'BROKER_STOPPED_SOCKETS_CLOSED');
+  RAISE EXCEPTION 'mixed recovery accepted' USING ERRCODE='P0002';
+ EXCEPTION WHEN raise_exception THEN NULL; END;
+ IF NOT public.mkm_gateway_unclosed(1) THEN RAISE EXCEPTION 'invalid recovery cleared fence'; END IF;
+ IF public.mkm_gateway_recover_offline(ARRAY[4::bigint],'BROKER_STOPPED_SOCKETS_CLOSED')<>1 THEN RAISE EXCEPTION 'offline recovery failed'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.audit_logs WHERE entity_id=4 AND action='gateway.session_recovered' AND details->>'method'='offline_dba') THEN RAISE EXCEPTION 'recovery audit missing'; END IF;
+ IF NOT public.mkm_gateway_start_allowed() THEN RAISE EXCEPTION 'startup fence not cleared'; END IF;
  IF public.mkm_gateway_unclosed(1) THEN RAISE EXCEPTION 'fence not drained'; END IF;
  IF public.mkm_decommission_step(1,clock_timestamp())<>'archived' THEN RAISE EXCEPTION 'archive after close failed'; END IF;
  IF (SELECT enabled FROM public.provisioning_address_pool WHERE address='10.10.0.4') THEN RAISE EXCEPTION 'archive released address'; END IF;
@@ -122,3 +151,4 @@ END $gateway_fence$;
 ROLLBACK;
 \echo GATEWAY_AUTHORIZATION_POSTGRES_OK
 \echo GATEWAY_LIFECYCLE_FENCE_OK
+\echo GATEWAY_REVOCATION_RECOVERY_OK
