@@ -69,6 +69,8 @@ BEGIN
  END LOOP;
 END $transfer$;
 
+\ir primary-api-grants.sql
+
 DO $verify$
 BEGIN
  IF EXISTS(SELECT 1 FROM pg_shdepend WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database())
