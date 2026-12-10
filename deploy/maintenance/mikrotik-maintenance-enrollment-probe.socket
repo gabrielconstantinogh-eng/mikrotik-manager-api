@@ -1,0 +1,12 @@
+[Unit]
+Description=MKM private root-only enrollment probe socket
+BindsTo=mikrotik-wireguard-hub.service
+After=mikrotik-wireguard-hub.service
+[Socket]
+ListenStream=/run/mkm-enrollment-probe.sock
+SocketUser=root
+SocketGroup=root
+SocketMode=0600
+Accept=yes
+MaxConnections=2
+RemoveOnStop=yes

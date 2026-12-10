@@ -1,0 +1,36 @@
+[Unit]
+Description=MKM unprivileged OpenSSH enrollment probe
+BindsTo=mikrotik-wireguard-hub.service
+After=mikrotik-wireguard-hub.service
+[Service]
+Type=exec
+User=mkm_maintenance
+Group=mkm_maintenance
+WorkingDirectory=/opt/mikrotik-manager/enrollment-runtime
+Environment=MKM_ENROLLMENT_KEY_DIRECTORY=/etc/mikrotik-manager/maintenance/keys
+ExecStart=/usr/bin/node /opt/mikrotik-manager/enrollment-runtime/scripts/maintenance-enrollment-probe.js
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NetworkNamespacePath=/run/netns/mkm-vpn
+BindReadOnlyPaths=/run/netns/mkm-vpn:/run/mkm-maintenance-netns
+InaccessiblePaths=/run/postgresql
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictNamespaces=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+MemoryMax=128M
+TasksMax=16
+RuntimeMaxSec=20s
+TimeoutStartSec=10s
+UMask=0077
+UnsetEnvironment=PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGPASSWORD PGPASSFILE PGSERVICE PGSERVICEFILE PGSSLMODE NODE_OPTIONS NODE_PATH DB_PASSWORD EQUIPMENT_ENCRYPTION_KEY JWT_SECRET MKM_CERT_CA_KEY SSH_AUTH_SOCK

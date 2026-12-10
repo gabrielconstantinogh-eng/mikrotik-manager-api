@@ -1,4 +1,4 @@
-// Root-owned key writer; all remote SSH processes drop to mkm_maintenance.
+// Root-owned key writer; all OpenSSH probes run in a separate unprivileged service.
 // Dedicated local peer-mapped database role. Not a network-facing service.
 const fs=require('node:fs');const path=require('node:path');
 const {execFile}=require('node:child_process');const {promisify}=require('node:util');
@@ -7,7 +7,8 @@ const {agentDatabaseConfig}=require('../src/modules/wireguard/wireguardAgentData
 const {createWireguardAdapter}=require('../src/modules/wireguard/wireguardAdapter');
 const {validateId}=require('../src/modules/provisioning/provisioningValidation');
 const {publicKey,fingerprint}=require('../src/modules/maintenance/enrollmentContract');
-const {buildIdentityArgs,loadSshFiles,assertNamespace}=require('../src/modules/maintenance/maintenanceSsh');
+const {assertNamespace}=require('../src/modules/maintenance/maintenanceSsh');
+const {callProbe}=require('../src/modules/maintenance/enrollmentProbeProtocol');
 const {runOnce}=require('../src/modules/maintenance/enrollmentWorker');
 const exec=promisify(execFile);
 const env={PATH:'/usr/bin:/bin',HOME:'/nonexistent',LC_ALL:'C'};
@@ -21,10 +22,9 @@ async function main(){
  if(process.env.MKM_ENROLLMENT_ENABLED!=='1'||process.getuid()!==0||process.argv.length!==2)throw Error('DISABLED');
  assertNamespace();
  const root=process.env.MKM_ENROLLMENT_KEY_DIRECTORY;directory(root);
- const uid=Number((await exec('/usr/bin/id',['-u','mkm_maintenance'],{env,timeout:3000})).stdout.trim());
  const gid=Number((await exec('/usr/bin/id',['-g','mkm_maintenance'],{env,timeout:3000})).stdout.trim());
- if(!Number.isInteger(uid)||uid<1||!Number.isInteger(gid)||gid<1)throw Error('ACCOUNT');
- const run=(cmd,args,unprivileged=false)=>exec(cmd,args,{env,timeout:15000,maxBuffer:16384,...(unprivileged?{uid,gid}:{})});
+ if(!Number.isInteger(gid)||gid<1)throw Error('ACCOUNT');
+ const generate=args=>exec('/usr/bin/ssh-keygen',args,{env,timeout:15000,maxBuffer:16384});
  const target=id=>{validateId(id);return path.join(root,id);};
  function owned(dir,id){directory(dir);if(file(path.join(dir,'auto-enrollment')).trim()!==id)throw Error('OWNER');}
  function write(p,data){fs.writeFileSync(p,data,{flag:'wx',mode:0o400});fs.chownSync(p,0,gid);fs.chmodSync(p,0o440);}
@@ -34,7 +34,7 @@ async function main(){
    if(!mayCreate)throw Error('KEY_MISSING');
    const tmp=fs.mkdtempSync(path.join(root,'.enrollment-'));
    try{
-    await run('/usr/bin/ssh-keygen',['-q','-t','ed25519','-N','','-C','mkm-'+id,'-f',path.join(tmp,'id_ed25519')]);
+    await generate(['-q','-t','ed25519','-N','','-C','mkm-'+id,'-f',path.join(tmp,'id_ed25519')]);
     const p=path.join(tmp,'id_ed25519');fs.chownSync(p,0,gid);fs.chmodSync(p,0o440);
     fs.unlinkSync(p+'.pub');write(path.join(tmp,'auto-enrollment'),id+'\n');
     fs.chownSync(tmp,0,gid);fs.chmodSync(tmp,0o750);fs.renameSync(tmp,dir);
@@ -43,26 +43,24 @@ async function main(){
   owned(dir,id);const p=path.join(dir,'id_ed25519');
   // Validate metadata without reading private contents into JavaScript.
   const st=fs.lstatSync(p);if(!st.isFile()||st.isSymbolicLink()||st.uid!==0||st.gid!==gid||st.nlink!==1||(st.mode&0o777)!==0o440||st.size<1||st.size>16384)throw Error('PRIVATE_KEY');
-  return publicKey((await run('/usr/bin/ssh-keygen',['-y','-f',p],true)).stdout);
+  return publicKey(await callProbe({op:'derive',id}));
  }
  async function probe(job){
   const dir=target(job.id);owned(dir,job.id);const kh=path.join(dir,'known_hosts');
   // First trust derives from the exact authenticated WireGuard route, not the public Internet.
   // Pin before authentication. A retry cannot replace an existing pin.
   if(!exists(kh)){
-   const raw=(await run('/usr/bin/ssh-keyscan',['-T','5','-t','rsa','-p','22',job.host],true)).stdout;
-   const lines=raw.split(/\r?\n/).filter(x=>x&&!x.startsWith('#'));
-   if(lines.length!==1)throw Error('HOST_KEY');
-   fingerprint(lines[0],job.host);write(kh,lines[0]+'\n');
+   const line=await callProbe({op:'scan',id:job.id,host:job.host});
+   if(typeof line!=='string'||/[\r\n]/.test(line))throw Error('HOST_KEY');
+   fingerprint(line,job.host);write(kh,line+'\n');
   }
   const pin=fingerprint(file(kh),job.host);
-  const files=loadSshFiles(root,job.id,job.host,pin);
-  const {stdout}=await run('/usr/bin/ssh',buildIdentityArgs(job.host,files),true);
-  if(!/^[^\x00-\x1f\x7f]{1,255}\r?\n?$/.test(stdout)||!stdout.trim())throw Error('IDENTITY');
-  return {pin,identity:stdout.trim()};
+  const identity=await callProbe({op:'probe',id:job.id,host:job.host,pin});
+  if(typeof identity!=='string'||!/^[^\x00-\x1f\x7f]{1,255}$/.test(identity)||!identity.trim())throw Error('IDENTITY');
+  return {pin,identity};
  }
  const wg=createWireguardAdapter({name:'mkm-hub',hubPublicKey:process.env.MKM_ENROLLMENT_HUB_PUBLIC_KEY});
  const client=new Client({...agentDatabaseConfig({WIREGUARD_AGENT_DB_SOCKET:'/run/postgresql',WIREGUARD_AGENT_DB_NAME:process.env.MKM_ENROLLMENT_DB_NAME,WIREGUARD_AGENT_DB_PORT:process.env.MKM_ENROLLMENT_DB_PORT}),user:'mkm_enrollment_worker',statement_timeout:8000});
- await client.connect();try{console.log(JSON.stringify({status:await runOnce(client,{inspect:wg.inspect,ensureKey,probe})}));}finally{await client.end();}
+ await client.connect();try{console.log(JSON.stringify({status:await runOnce(client,{inspect:wg.inspect,ensureKey,probe,onRetry:e=>console.error(JSON.stringify({event:'enrollment_retry',...e}))})}));}finally{await client.end();}
 }
 main().catch(()=>{console.error('MAINTENANCE_ENROLLMENT_FAILED');process.exitCode=1;});

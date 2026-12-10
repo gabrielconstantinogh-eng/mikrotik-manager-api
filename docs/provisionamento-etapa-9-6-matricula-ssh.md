@@ -27,3 +27,52 @@ Base: API `b3d4748c4e979811f8d9fe2c74614134df495aef`. Migration 028.
 - Migrations 001 a 028 validadas em PostgreSQL descartavel.
 - MAINTENANCE_ENROLLMENT_POSTGRES_OK.
 - Homologacao fisica RouterOS ainda pendente.
+
+## Correcao apos homologacao fisica: servico OpenSSH separado
+
+Na reserva 3, a chave Ed25519 foi criada, mas a transicao de UID retornou EPERM. O diagnostico confirmou setresuid negado, CAP_SETUID ausente no conjunto efetivo e leitura da chave com User=mkm_maintenance diretamente pelo systemd. A tentativa setpriv tambem foi recusada. Nao se relaxa o sandbox.
+
+O executor root restrito conserva os locks PostgreSQL, a inspeção do peer, a geracao e a escrita dos arquivos protegidos. Um socket Unix root:root 0600, ativado pelo systemd, delega somente derive, scan e probe a uma unit com User=mkm_maintenance, nenhuma capability, NoNewPrivileges, namespace gerenciado, filesystem protegido e socket PostgreSQL inacessivel. O fingerprint e persistido pelo escritor antes da autenticacao e nunca substituido automaticamente. O protocolo nao aceita comandos, caminhos, portas ou hosts arbitrarios. Logs de retry registram somente etapa e codigo limitado. Nao ha nova migration. A reserva 3 expirada deve ser encerrada pelo ciclo de vida existente, com verificacao real do kernel antes de liberar o IP; a limpeza fisica deve ser executada localmente. A homologacao completa de autenticacao SSH e renovacao TLS permanece pendente.
+
+## Homologacao fisica definitiva — 10/12/2026
+
+### Matricula SSH automatica
+
+- Equipamento: MikroTik hEX lite, RouterOS 7.22.2.
+- LAB-FINAL, reserva 4, equipamento 3, IP 10.10.0.4.
+- Reutilizacao de IP apos exclusao e isolamento confirmados.
+- Corrigida a transicao de privilegios bloqueada pelo systemd.
+- Separacao entre gerador de chaves e verificador SSH.
+- Comunicacao por socket Unix privado.
+- OpenSSH executado diretamente como mkm_maintenance.
+- Nenhuma capacidade elevada no verificador.
+- 12 testes de regressao aprovados, zero falhas.
+- Provisionamento, ativacao e matricula confirmados pelo Electron.
+
+### Renovacao automatica TLS
+
+- Homologacao antecipada e restrita a reserva 4.
+- Planejamento global: renovacao 2.
+- CSR gerada automaticamente via SSH.
+- Certificado anterior: 5.
+- Novo certificado: 6.
+- Emissao: 2026-12-10 04:35:41 UTC.
+- Confirmacao: 2026-12-10 04:36:30 UTC.
+- Certificado anterior revogado apos verificacao independente.
+- Novo fingerprint TLS confirmado no equipamento real.
+- Monitoramento online apos a troca.
+- Ultima coleta confirmada: 2026-12-10 04:36:40 UTC.
+- Journal temporario removido.
+- Politica normal de renovacao de 30 dias restaurada.
+- Agendadores globais ativos.
+- Duracao da homologacao: 1 minuto e 38 segundos.
+- Nenhuma intervencao manual no RouterOS durante a renovacao.
+
+RESULTADO: HOMOLOGADO EM EQUIPAMENTO FISICO.
+
+### Pendencias
+
+- Expurgo automatico dos arquivos de chaves SSH revogadas.
+- Atualizacao automatica dos estados de desprovisionamento na UI.
+- Melhorar a identificacao de erros REST e SSH no bootstrap.
+- Revisao final para merge e futura implantacao em producao.
