@@ -28,8 +28,10 @@ chmod 0755 "$lab/db" "$lab/runtime"
 cp -a src scripts node_modules package.json "$lab/runtime/"
 chmod -R a+rX,go-w "$lab/runtime"
 cp tests/gateway/runtime-fixture.postgres.sql "$lab/fixture.sql"
-mkdir -p "$lab/runtime/tests/gateway"
-cp tests/gateway/runtime-wss.js "$lab/runtime/tests/gateway/"
+# The parent regression runner uses umask 077 for private logs. The
+# unprivileged frontend must still traverse/read these nonsecret files.
+install -d -m 0755 "$lab/runtime/tests" "$lab/runtime/tests/gateway"
+install -m 0644 tests/gateway/runtime-wss.js "$lab/runtime/tests/gateway/runtime-wss.js"
 cp tests/gateway/runtime-wss.nginx.conf "$lab/wss.nginx.conf"
 cp deploy/wireguard/isolation.nft "$lab/isolation.nft"
 cat > "$lab/hba.conf" <<'HBA'
