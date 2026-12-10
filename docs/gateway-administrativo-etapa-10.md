@@ -1128,3 +1128,65 @@ Próxima etapa 10.5: integração definitiva da interface sem
 credenciais humanas no fluxo gerenciado. Revisar caminho legado
 e disponibilidade por equipamento/protocolo, sem ampliar escopo
 do laboratório nem promover produção automaticamente.
+
+### Etapa 10.5B — aposentadoria das senhas administrativas do inventário
+
+A integração visual 10.5A foi confirmada pelo operador após correção
+do JSX e do teste isolado de sintaxe. WinBox e SSH abriram pela página
+Conexões. Durante a prova, LAB-FINAL apresentou certificado revogado;
+monitoramento recusou, incidente abriu e encerrou após seleção do
+certificado autorizado. Procedimento separado em
+[manual de suporte TLS](suporte-incidente-tls-certificado-revogado.md).
+Causa da regressão TLS permanece não identificada.
+
+Revisão das fontes: equipmentService recuperava/decriptava senha
+administrativa de equipments, e create/update escreviam os três
+campos de cifra. O Electron já havia deixado de usar esse endpoint
+na 10.5A; seu cadastro atual só edita metadados. O coletor REST
+getMonitoringCredentials lê exclusivamente monitoring_settings
+(join equipments apenas para host/reserva), e a adoção controlada
+usa provisioning_bootstrap_credentials e grava monitoring_settings.
+Não confundir os dois conjuntos de credenciais.
+
+Nesta entrega equipmentService não importa serviço de cifra e
+não lê/escreve password_ciphertext, password_nonce ou
+password_auth_tag. Campo password removido do contrato POST/PUT,
+rejeitado explicitamente (inclusive null/vazio) antes de AJV
+descartar propriedades adicionais. Endpoint autenticado antigo
+GET /equipments/:id/credentials retorna 410/no-store sem consultar
+equipamento, sem descriptografar e sem retornar segredos. Clientes
+antigos que ainda dependam dele terão de ser atualizados.
+Nome de usuário cadastral permanece como metadado compatível com
+SSH legado, adoção e schema; não é usado no gateway humano.
+
+034_retire_equipment_credentials.sql, transação com limites de
+lock/statement, bloqueia escrita concorrente no inventário, recusa
+adoção pendente em linha que seria alterada (updated_at participa
+do snapshot), limpa somente os três campos administrativos não
+nulos e registra contagem de linhas/database_actor na auditoria.
+CHECK impede novos valores inclusive por cliente antigo. Colunas
+vazias mantidas por compatibilidade com finalização de ciclo de vida,
+que explicitamente as seta NULL. Não alterar monitoring_settings,
+bootstrap credentials, chaves de manutenção, CA, sessões, métricas
+ou certificados. Não desabilitar criptografia da credencial técnica.
+O expurgo lógico não remove bytes históricos de WAL, páginas antigas,
+backups, réplicas ou caches do cliente. Antes da promoção, planejar
+retenção segura desses artefatos e rotação de credenciais humanas
+anteriormente armazenadas. Credenciais de monitoramento legado podem
+ter sido configuradas com usuário humano pelo operador; ainda precisam
+de revisão assistida e, se necessário, substituição por conta técnica
+dedicada. Não inferir privilégio apenas pelo nome da conta nem apagar
+credencial REST ativa automaticamente.
+
+Dois testes Node do contrato HTTP/serviço, mocks sem conexão ao banco.
+Runner PostgreSQL descartável agora executa 001–034, insere antes da
+034 fixture com senha administrativa e credencial REST distintas,
+confere nulidade administrativa, preservação exata da REST e recibo,
+recusa INSERT/UPDATE com senha e remove fixture antes dos testes
+de autorização/revogação. Runner de transporte também passa a 034
+e corrige contagem anterior divergente. Testes ainda não executados
+na VPS. Nenhuma migration aplicada ao banco ativo, nenhuma unit
+reiniciada, nenhuma alteração do RouterOS ou Electron nesta entrega.
+Próximo: após testes, preflight de contagens sem segredos, confirmar
+ausência de adoções pendentes, backup e implantação restrita ao lab
+com verificação da coleta e HTTP 410. Produção permanece intacta.
