@@ -352,3 +352,68 @@ cgroup, ausência de conexões em outro host, ou reinício real do serviço.
 A estratégia privilegia segurança e pode exigir intervenção do DBA
 após falha. A próxima entrega deve integrar os processos reais em lab
 descartável, medir timeouts e validar privilégios efetivos.
+
+### Homologação da migration 032
+
+VPS, Node 26.13.1, commit a941795: 40 aprovados, zero falhas,
+um opt-in de kernel ignorado. PostgreSQL descartável confirmou
+MIGRATIONS_001_032_OK, GATEWAY_AUTHORIZATION_POSTGRES_OK,
+GATEWAY_LIFECYCLE_FENCE_OK e GATEWAY_REVOCATION_RECOVERY_OK.
+Nenhuma alteração no ambiente ativo.
+
+### Homologação integrada — laboratório descartável
+
+Executar como root no worktree isolado, sem .env e com dependências Node
+já instaladas:
+
+```bash
+bash tests/gateway/run-runtime.sh
+git diff --check
+```
+
+O runner usa PostgreSQL 16 em container sem rede, sem porta publicada,
+com socket Unix em diretório temporário exclusivo. A autenticação peer
+mapeia root/postgres ao DBA do container e nobody (UID 65534) à role
+mkm_gateway_transport. Não altera pg_hba, pg_ident ou roles da VPS.
+Aplica migrations 001–032; carrega fixture com chave pública WireGuard
+real, sem credenciais reais. Usa UIDs/GIDs numéricos 65532 (frontend),
+65533 (guardião) e 65534 (broker) somente nos processos descartáveis,
+sem criar usuários Linux. Código/dependências são copiados para runtime
+temporário legível, não gravável pelos serviços. Exige Docker local,
+psql, Python 3, iproute2, WireGuard, nftables, setpriv, unshare e
+permissão de criar namespaces e executar CAP_NET_ADMIN.
+
+unshare cria namespaces de mount e rede privados; a fixture recusa
+namespace do PID 1 e rede não vazia. /run privado em tmpfs recebe
+somente o socket PostgreSQL do container, sockets do gateway e handle
+da namespace. Duas interfaces WireGuard usam chaves efêmeras e endpoints
+loopback em namespace descartável, peer em segunda namespace e eco TCP
+binário em 8291; aplica isolation.nft somente no hub de teste. Nenhuma
+conexão com MikroTik real ou rede externa. O runner remove processos,
+container/volume e diretório temporário; timeout externo de 150 s com
+limite adicional de 10 s para encerramento forçado.
+
+Cenários esperados:
+- GATEWAY_RUNTIME_MIGRATIONS_OK
+- GATEWAY_RUNTIME_SOCKET_ACL_OK (DAC Linux real com grupos separados)
+- GATEWAY_RUNTIME_WIREGUARD_REPLAY_OK (resgate concorrente do mesmo
+  ticket, exatamente um vencedor e tráfego binário pelo WireGuard)
+- GATEWAY_RUNTIME_REVOCATION_OK (disable/enable sem reativar sessão)
+- GATEWAY_RUNTIME_CRASH_RECOVERY_OK (SIGKILL, sockets TCP anteriores
+  fechados, reinício recusado, role NOLOGIN/sem backends, recuperação
+  auditada pelo DBA, novo processo autorizado)
+- GATEWAY_RUNTIME_DECOMMISSION_OK (conexão encerrada, remoção real do
+  peer, observação registrada e purge com IP liberado)
+- GATEWAY_RUNTIME_PRIVILEGES_SHUTDOWN_OK (UID/capabilities reais do
+  broker, guardião executado separadamente, parada normal)
+- GATEWAY_RUNTIME_LAB_OK
+
+O laboratório executa os scripts reais do broker e guardião. Simula
+apenas a passagem de descritores e ativação de socket do systemd por
+um supervisor de teste, usa setpriv para privilégios efetivos, emite
+tickets com role SQL de fixture (não via HTTP) e atua como worker
+confiável na remoção do peer. Não é teste do PID 1/systemd, das unidades
+instaladas, de cgroup/BPF, WSS, autenticação RouterOS, WinBox real ou
+SSH host-key. As unidades definitivas ainda precisam de homologação
+efetiva em implantação isolada; manter flags desligadas e não promover
+para produção. Resultado integrado ainda pendente de execução na VPS.
