@@ -5,7 +5,10 @@ set -Eeuo pipefail
 trap 'echo "GATEWAY_LAB_API_ERROR_LINE=$LINENO" >&2' ERR
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 test "$(id -u)" = 0
-test "$#" = 2 && test "$1" = LAB-FINAL-3-4 && test "$2" = OPERATOR-1
+if [ "$#" -ne 2 ] || [ "${1:-}" != LAB-FINAL-3-4 ] || [ "${2:-}" != OPERATOR-1 ]; then
+    echo 'Usage: physical-lab-api.sh LAB-FINAL-3-4 OPERATOR-1' >&2
+    exit 1
+fi
 test ! -e .env
 test -d node_modules/@fastify/websocket
 test -d node_modules/argon2
@@ -45,15 +48,25 @@ test "$(systemctl show "$lab" -p Group --value)" = mkm_lab_api
 test "$(systemctl show "$lab" -p WorkingDirectory --value)" = "$old"
 test "$(systemctl show "$lab" -p FragmentPath --value)" = /etc/systemd/system/mkm-lab-api.service
 test "$(systemctl show mikrotik-api.service -p WorkingDirectory --value)" = /opt/mikrotik-manager/api
-test -f "$old/.env" && test ! -L "$old/.env"
-test ! -e "$release" && test ! -L "$release"
-test ! -e "$dropin" && test ! -L "$dropin"
-test ! -e "$flags" && test ! -L "$flags"
+test -f "$old/.env"
+test ! -L "$old/.env"
+test ! -e "$release"
+test ! -L "$release"
+test ! -e "$dropin"
+test ! -L "$dropin"
+test ! -e "$flags"
+test ! -L "$flags"
 test ! -L "$dropdir"
+if [ -e "$dropdir" ]; then
+    test -d "$dropdir"
+    test "$(stat -c '%u' "$dropdir")" = 0
+    test -z "$(find "$dropdir" -maxdepth 0 -perm /022 -print)"
+fi
 test "$(stat -c '%U:%G:%a' /etc/mikrotik-manager/gateway)" = root:root:700
 oldpid="$(systemctl show "$lab" -p MainPID --value)"
 prod_pid="$(systemctl show mikrotik-api.service -p MainPID --value)"
-test "$oldpid" -gt 1 && test "$prod_pid" -gt 1
+test "$oldpid" -gt 1
+test "$prod_pid" -gt 1
 # Read only the expected runtime settings; never print /proc environment,
 # process arguments, JWT or database credentials. Refuse unexpected launch.
 verify_process() {
@@ -123,7 +136,7 @@ for(const name of ["@fastify/websocket","ws","argon2","pg","fastify"]){
 }
 ' "$release")
 echo GATEWAY_LAB_API_RELEASE_OK
-install -d -m 0755 "$dropdir"
+if [ ! -d "$dropdir" ]; then install -d -m 0755 "$dropdir"; fi
 installed=1
 printf '%s\n' 'MKM_ADMIN_GATEWAY_ENABLED=1' 'MKM_GATEWAY_STREAM_ENABLED=1' 'MKM_GATEWAY_WINBOX_PROVISIONING_ENABLED=0' > "$flags"
 chmod 0600 "$flags"
@@ -146,10 +159,12 @@ for i in {1..30}; do
 done
 test "$ready" = 1
 newpid="$(systemctl show "$lab" -p MainPID --value)"
-test "$newpid" -gt 1 && test "$newpid" != "$oldpid"
+test "$newpid" -gt 1
+test "$newpid" != "$oldpid"
 verify_process "$newpid" "$release/src/app.js" 1
 groupid="$(getent group mkm_gateway_frontend | cut -d: -f3)"
 awk -v gid="$groupid" '/^Groups:/ {for (i=2;i<=NF;i++) if ($i==gid) ok=1} END {exit !ok}' "/proc/$newpid/status"
+test "$(stat -Lc '%d:%i' "/proc/$newpid/root/run/mkm-gateway-broker.sock")" = "$(stat -Lc '%d:%i' /run/mkm-gateway-broker.sock)"
 echo GATEWAY_LAB_API_FRONTEND_GROUP_OK
 # With no authorized operators, verify only denied unauthenticated requests.
 # Never mint a JWT, request real credentials or echo request/response bodies.
