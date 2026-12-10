@@ -10,6 +10,7 @@ const {publicKey,fingerprint}=require('../src/modules/maintenance/enrollmentCont
 const {assertNamespace}=require('../src/modules/maintenance/maintenanceSsh');
 const {callProbe}=require('../src/modules/maintenance/enrollmentProbeProtocol');
 const {runOnce}=require('../src/modules/maintenance/enrollmentWorker');
+const {runKeyGc,removeFiles}=require('../src/modules/maintenance/maintenanceKeyGc');
 const exec=promisify(execFile);
 const env={PATH:'/usr/bin:/bin',HOME:'/nonexistent',LC_ALL:'C'};
 function directory(p){
@@ -61,6 +62,13 @@ async function main(){
  }
  const wg=createWireguardAdapter({name:'mkm-hub',hubPublicKey:process.env.MKM_ENROLLMENT_HUB_PUBLIC_KEY});
  const client=new Client({...agentDatabaseConfig({WIREGUARD_AGENT_DB_SOCKET:'/run/postgresql',WIREGUARD_AGENT_DB_NAME:process.env.MKM_ENROLLMENT_DB_NAME,WIREGUARD_AGENT_DB_PORT:process.env.MKM_ENROLLMENT_DB_PORT}),user:'mkm_enrollment_worker',statement_timeout:8000});
- await client.connect();try{console.log(JSON.stringify({status:await runOnce(client,{inspect:wg.inspect,ensureKey,probe,onRetry:e=>console.error(JSON.stringify({event:'enrollment_retry',...e}))})}));}finally{await client.end();}
+ await client.connect();try{
+  const status=await runOnce(client,{inspect:wg.inspect,ensureKey,probe,onRetry:e=>console.error(JSON.stringify({event:'enrollment_retry',...e}))});
+  console.log(JSON.stringify({status}));
+  if(status==='idle'&&process.env.MKM_ENROLLMENT_GC_ENABLED==='1'){
+   const gc=await runKeyGc(client,{inspect:wg.inspect,remove:job=>removeFiles(root,job,{gid,derive:id=>callProbe({op:'derive',id}),fingerprint}),onDeferred:e=>console.error(JSON.stringify({event:'maintenance_key_gc_deferred',...e}))});
+   console.log(JSON.stringify({keyGc:gc}));
+  }
+ }finally{await client.end();}
 }
 main().catch(()=>{console.error('MAINTENANCE_ENROLLMENT_FAILED');process.exitCode=1;});
