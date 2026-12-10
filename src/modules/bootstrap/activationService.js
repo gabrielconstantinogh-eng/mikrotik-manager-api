@@ -13,7 +13,7 @@ async function candidate(db,id,lock=false){
     return result.rows[0]??null;
 }
 async function receipt(db,id){
-    const result=await db.query("SELECT a.reservation_id::text AS reservation_id,a.equipment_id::text AS equipment_id,a.identity,a.activated_at,a.first_collected_at FROM provisioning_activations a WHERE a.reservation_id=$1",[id]);
+    const result=await db.query("SELECT a.reservation_id::text AS reservation_id,a.equipment_id::text AS equipment_id,a.identity,a.activated_at,a.first_collected_at FROM provisioning_activations a WHERE a.reservation_id=$1 AND a.equipment_id IS NOT NULL AND EXISTS(SELECT 1 FROM provisioning_reservations r JOIN provisioning_wireguard_peers w ON w.reservation_id=r.id WHERE r.id=a.reservation_id AND r.state='key_received' AND w.desired_state='present')",[id]);
     return result.rows[0]?{status:'active',...result.rows[0]}:null;
 }
 function sameCandidate(a,b){

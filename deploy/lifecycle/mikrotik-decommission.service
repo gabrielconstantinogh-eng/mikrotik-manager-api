@@ -1,0 +1,30 @@
+[Unit]
+Description=MKM decommission queue (reviewed deployment only)
+After=postgresql.service mikrotik-wireguard-hub.service
+Requires=mikrotik-wireguard-hub.service
+[Service]
+Type=oneshot
+User=mkm_decommission_worker
+Group=mkm_decommission_worker
+WorkingDirectory=/opt/mikrotik-manager/lifecycle-runtime
+EnvironmentFile=/etc/mikrotik-manager/lifecycle/decommission.env
+ExecStart=/usr/bin/node /opt/mikrotik-manager/lifecycle-runtime/scripts/provisioning-decommission-worker.js
+NetworkNamespacePath=/run/netns/mkm-vpn
+BindReadOnlyPaths=/run/netns/mkm-vpn:/run/mkm-decommission-netns
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+MemoryMax=128M
+TasksMax=32
+UnsetEnvironment=PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGPASSWORD PGPASSFILE PGSERVICE PGSERVICEFILE PGSSLMODE NODE_OPTIONS NODE_PATH DB_PASSWORD EQUIPMENT_ENCRYPTION_KEY JWT_SECRET
+TimeoutStartSec=75s
+UMask=0077
