@@ -86,6 +86,12 @@ app.decorate('authenticate', async function (request, reply) {
             }
         }
 
+        // Control plane only. Keep disabled until gateway transport is homologated.
+        if (process.env.PROVISIONING_ENABLED === '1' &&
+            process.env.MKM_ADMIN_GATEWAY_ENABLED === '1') {
+            await app.register(require('./modules/gateway/gatewayRoutes'), { pool });
+        }
+
         app.get('/health', async (request, reply) => {
             try {
                 const result = await pool.query(
