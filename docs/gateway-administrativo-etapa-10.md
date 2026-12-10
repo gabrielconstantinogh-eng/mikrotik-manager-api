@@ -1295,3 +1295,34 @@ não SLA nem latência máxima garantida. Sem alteração RouterOS.
 A prova cobre revogação por desabilitação do operador no banco;
 logout, troca de identidade autenticada no desktop e prova
 negativa de handshake SSH com pin divergente ainda requerem revisão.
+
+### Etapa 10.6B — encerramento do desktop e pin SSH negativo
+
+deploy/gateway/physical-lab-desktop-closure.sh
+LAB-FINAL-3-4-DESKTOP-CLOSURE é diagnóstico interativo somente leitura:
+requer banco lab 034, operador 1 habilitado, dois sockets ESTAB
+do PID do broker na namespace e dois claims vivos dos protocolos
+WinBox/SSH com mesma sessão SaaS, equipamento 3/reserva 4.
+Captura IDs, operador faz logout pelo Electron com conexões abertas.
+Confere recibos (closed/revoked, dependendo da corrida entre fechamento
+local e revogação central), auditoria, ausência dos sockets/claims
+e revogação da sessão SaaS. Depois operador reloga, abre ambos e
+fecha a janela principal sem logout. Confere novos IDs/sessão,
+recibos e sockets encerrados, monitoramento online e PIDs inalterados.
+Não espera revogação da sessão SaaS ao fechar aplicativo; persistência
+para restauração é intencional. Nenhuma escrita SQL, nenhum restart.
+
+Electron recebe correções de concorrência de identidade e
+cancelamento. Teste negativo físico separado no Mint usa sessão
+SaaS própria e ticket real, substitui pin exclusivamente na memória
+do teste, não no banco nem no app. Recusa do OpenSSH antes de
+autenticação, encerramento do túnel e logout da sessão de teste.
+Não mudar pin matriculado, credencial RouterOS ou WireGuard.
+Para conferir recibo adicional, consultar por ID retornado:
+SELECT id,protocol,claimed_at,ended_at,end_reason FROM
+public.gateway_sessions WHERE id=<id validado>;
+nunca selecionar ticket_hash. Prova ainda não executada.
+A etapa não inclui mudança no backend ativo ou migrations.
+Regressão integral runtime 034, provisionamento automático em
+novo equipamento, revisão da fronteira de segurança local e
+promoção para produção continuam separados.
