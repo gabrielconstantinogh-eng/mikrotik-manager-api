@@ -22,8 +22,17 @@ function createGatewayService(pool) {
             if (typeof receipt.expiresAt !== 'string' || !Number.isFinite(Date.parse(receipt.expiresAt))) {
                 throw new Error('Invalid gateway receipt');
             }
-            // Never forward arbitrary database fields (including destination metadata).
-            return { id: receipt.id, ticket, expiresAt: new Date(receipt.expiresAt).toISOString() };
+            // Only SSH receives its public host identity from the trusted
+            // database receipt. Never expose target addresses or credentials.
+            const response = { id: receipt.id, ticket, expiresAt: new Date(receipt.expiresAt).toISOString() };
+            if (protocol === 'ssh') {
+                if (typeof receipt.sshFingerprint !== 'string' ||
+                    !/^SHA256:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]$/.test(receipt.sshFingerprint)) {
+                    throw new Error('Invalid SSH host identity');
+                }
+                response.sshFingerprint = receipt.sshFingerprint;
+            }
+            return response;
         }
     };
 }
