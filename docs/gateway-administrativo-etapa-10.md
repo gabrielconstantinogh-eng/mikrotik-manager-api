@@ -988,3 +988,35 @@ ou elevar permissões. Preferir chaves humanas já autorizadas e pin de
 host verificado; definir compatibilidade com login por senha separadamente.
 A restrição física do banco permanece WinBox até decisão explícita
 de expansão do laboratório. Nenhuma mudança de runtime nesta rodada.
+
+### Encerramento WinBox físico e início da etapa 10.4
+
+Consulta read-only do PostgreSQL mkm_routeros_lab: sessões 1, 2 e 3,
+operador 1, equipamento 3, protocolo winbox, com issued_at, claimed_at,
+ended_at e end_reason=closed. Duração aproximada após claim: 48 s,
+72 s e 219 s. Zero claims pendentes de encerramento. Operador informou
+remoção da conta temporária. Fluxo principal WinBox comprovado, inclusive
+recibo de encerramento; revogação ativa física, corrida de porta local,
+integração UI e migração de credenciais legadas continuam pendentes.
+
+Etapa 10.4A: migration 033_gateway_ssh_host_pin.sql substitui somente
+mkm_gateway_issue, preservando locks, autorização, prazo, auditoria
+e grants existentes. Para protocolo SSH, inclui exclusivamente
+sshFingerprint público já registrado pela matrícula verificada;
+recusa pin ausente ou não canônico. WinBox mantém recibo anterior.
+gatewayService projeta somente id, ticket, expiresAt e, para SSH,
+sshFingerprint validado. Não entrega host arbitrário, credencial
+humana, chave privada de manutenção ou nome de usuário. O fingerprint
+não é autenticação por si só: futuro cliente SSH deverá verificar
+criptograficamente a chave apresentada pelo servidor contra esse pin
+antes de autenticar, rejeitando divergência inclusive após rotação.
+Não há novo campo no banco nem alteração da política RouterOS.
+O cliente SSH ainda não foi implementado; manter flag/escopo físico
+WinBox e não aplicar 033 no lab ativo nesta rodada.
+
+Dois novos testes de rota, fixture PostgreSQL verifica pin de SSH
+e ausência de pin no WinBox. Runners descartáveis avançam para 033;
+instaladores históricos de fase física continuam 030–032 e não
+devem ser repetidos. Rodar node --test tests/gateway/gatewayRoutes.test.js
+e bash tests/gateway/run-postgres.sh no worktree sem .env.
+Sem nova dependência ou alteração em produção.
