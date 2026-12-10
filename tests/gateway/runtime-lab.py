@@ -224,6 +224,9 @@ def verify_wss():
     os.chmod(prefix,0o750)
     conf=LAB/"nginx.conf"
     conf.write_text((LAB/"wss.nginx.conf").read_text().replace("__LAB__",str(LAB)))
+    # Generated config has no secrets; TLS key retains root:frontend 0640.
+    os.chown(conf,0,65532)
+    os.chmod(conf,0o640)
     frontend=privilege_args(1)
     frontend[2]="--regid=65532"
     with (LAB/"api-wss.log").open("wb") as out:
@@ -232,14 +235,24 @@ def verify_wss():
     try:
         wait_for(lambda:api.poll() is not None or "WSS_FIXTURE_API_READY" in
                  (LAB/"api-wss.log").read_text(),"WSS API startup")
-        assert api.poll() is None,"fixture API refused"
+        if api.poll() is not None:
+            # Fixture only; never print environment, tokens or request bodies.
+            # Node loader/permission failures occur before JS startup markers.
+            log = (LAB/"api-wss.log").read_text(errors="replace")
+            safe = [line for line in log.splitlines() if
+                    line.startswith(("WSS_FIXTURE_", "Error: Cannot find module", "Error: EACCES",
+                                     "Error: EPERM", "Error: listen ", "code: ")) or
+                    line.strip().startswith("code: ")]
+            raise AssertionError("fixture API refused (exit="+str(api.returncode)+"): "+"; ".join(safe[-8:]))
         with (LAB/"nginx-wss.log").open("wb") as out:
             proxy=child(frontend+["/usr/sbin/nginx","-p",str(prefix)+"/","-c",str(conf)],
                         env=BASE_ENV,stdout=out,stderr=subprocess.STDOUT)
         try:
             wait_for(lambda:proxy.poll() is not None or
                      "127.0.0.1:14443" in cmd("ss","-Hltn"),"Nginx startup")
-            assert proxy.poll() is None,"fixture Nginx refused"
+            if proxy.poll() is not None:
+                log = (LAB/"nginx-wss.log").read_text(errors="replace")
+                raise AssertionError("fixture Nginx refused (exit="+str(proxy.returncode)+"): "+log[-2000:])
             result=subprocess.run([NODE,str(fixture),"client",str(cert)],
                 env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                 text=True,check=True,timeout=30,cwd=LAB/"runtime")
