@@ -116,6 +116,14 @@ RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public 
 $live$;
 REVOKE ALL ON FUNCTION public.mkm_gateway_issue(bigint,bigint,bigint,text,bytea),public.mkm_gateway_claim(bigint,bigint,bytea),public.mkm_gateway_live(bigint) FROM PUBLIC;
 
+-- A new singleton broker instance must not start over outstanding claims.
+-- This does not itself prove that an old process is gone.
+CREATE FUNCTION public.mkm_gateway_start_allowed()
+RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public AS $start$
+ SELECT NOT EXISTS(SELECT 1 FROM public.gateway_sessions WHERE claimed_at IS NOT NULL AND ended_at IS NULL)
+$start$;
+REVOKE ALL ON FUNCTION public.mkm_gateway_start_allowed() FROM PUBLIC;
+
 -- OFFLINE DBA procedure only. Linux socket/service/cgroup closure MUST be
 -- independently verified by the trusted operator before using this function.
 -- NOLOGIN + no backend are additional barriers, not proof of socket closure.
