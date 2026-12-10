@@ -1,12 +1,15 @@
-const {hashToken,validateId}=require('../provisioning/provisioningValidation');
+const {hashToken,validateId,issueToken}=require('../provisioning/provisioningValidation');
+const {enrollmentScript}=require('../maintenance/routerEnrollmentScript');
 const {address}=require('../wireguard/wireguardAdapter');
 
-function deliveryScript({id,host,password,keyPassphrase}){
+function deliveryScript({id,host,password,keyPassphrase,enrollment=false}){
     validateId(id);address(host);hashToken(password);hashToken(keyPassphrase);
     if(password===keyPassphrase)throw Error('INVALID_KEY_PASSPHRASE');
     const name='mkm-rest-'+id,file=name+'.crt',template=name+'-request';
+    const maintenance=enrollment?enrollmentScript({id,host,password:issueToken().token}):null;
     return {
         preflight:[
+            ...(maintenance?maintenance.preflight:[]),
             '    :local mkCert "'+name+'";',
             '    :local mkCertFile "'+file+'";',
             '    :local mkTemplate "'+template+'";',
@@ -61,11 +64,13 @@ function deliveryScript({id,host,password,keyPassphrase}){
             '        /ip firewall filter add chain=input action=drop in-interface=!wg-mkm protocol=tcp dst-port=8443 comment=$mkTag place-before=[:pick [/ip firewall filter find] 0];',
             '        /ip service set www-ssl certificate=$mkCert address=10.10.0.1/32 port=8443 tls-version=only-1.2 disabled=no;',
             '        :set mkWebChanged true;',
+            ...(maintenance?maintenance.install:[]),
             '        :local mkReportBody [:serialize to=json options=json.no-string-conversion value={"id"=$mkId;"proofToken"=$mkProof;"fingerprint"=$mkFingerprint}];',
             '        :local mkReport [/tool fetch url="http://10.10.0.1:8787/rest-report" src-address=$mkHost http-method=post http-header-field="Content-Type:application/json" http-data=$mkReportBody http-max-redirect-count=0 idle-timeout=5s output=user as-value];',
             '        :local mkReportReply [:deserialize from=json value=($mkReport->"data")];',
             '        :if (($mkReportReply->"status") != "rest_reported") do={ :error "MKM: confirmacao recusada" };',
             '    } on-error={',
+            ...(maintenance?['        :if ([:len [/user find where name=\"mkm-maintenance\" and comment=$mkMaintTag]] = 1) do={ /ip service disable ssh; };']:[]),
             '        :if ($mkWebChanged && ([/ip service get www-ssl certificate] = $mkCert)) do={ /ip service disable www-ssl; };',
             '        :if ($mkUserCreated) do={ /user disable [find where name="mkm-monitor" and comment=$mkTag]; };',
             '        /interface wireguard disable [find where name=$mkIface];',

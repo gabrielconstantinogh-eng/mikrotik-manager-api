@@ -58,10 +58,13 @@ module.exports=async function bootstrapRoutes(app,{pool,config=bootstrapConfig(p
         return await service.abort(request.params.id,String(request.user.sub))?{status:'aborted'}:reply.code(409).send({error:'BOOTSTRAP_NOT_ABORTABLE'});
     }));
 };
-module.exports.proofRoutes=async function proofRoutes(app,{pool,prove=createProofService(pool),delivery=null}={}){
+module.exports.proofRoutes=async function proofRoutes(app,{pool,prove=createProofService(pool),delivery=null,enrollment=null}={}){
     app.addHook('onRequest',async(request,reply)=>{reply.header('Cache-Control','no-store');});
     app.post('/proof',{bodyLimit:1024,logLevel:'silent',schema:{body:body({id,proofToken:token})},
         config:{rateLimit:{max:30,timeWindow:'1 minute'}}},safe(request=>prove(request.body,request.raw.socket.remoteAddress)));
+    if(enrollment){
+        app.post('/maintenance-key',{bodyLimit:1024,logLevel:'silent',schema:{body:body({id,proofToken:token})},config:{rateLimit:{max:30,timeWindow:'1 minute'}}},safe(request=>enrollment(request.body,request.raw.socket.remoteAddress)));
+    }
     if(delivery){
         app.post('/certificate',{bodyLimit:12288,logLevel:'silent',schema:{body:body({id,proofToken:token,csr:{type:'string',minLength:100,maxLength:8192}})},config:{rateLimit:{max:30,timeWindow:'1 minute'}}},safe(request=>delivery.submit(request.body,request.raw.socket.remoteAddress)));
         app.post('/rest-report',{bodyLimit:1024,logLevel:'silent',schema:{body:body({id,proofToken:token,fingerprint:{type:'string',pattern:'^[a-f0-9]{64}$'}})},config:{rateLimit:{max:10,timeWindow:'1 minute'}}},safe(request=>delivery.report(request.body,request.raw.socket.remoteAddress)));

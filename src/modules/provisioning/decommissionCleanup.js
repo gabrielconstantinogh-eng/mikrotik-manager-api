@@ -27,6 +27,9 @@ function cleanupScript(target){
  '        :local cn [/certificate get $c name];',
  '        :foreach s in=[/ip service find where certificate=$cn] do={ :if ([/ip service get $s name] != "www-ssl") do={ :error "MKM: certificado em outro servico; revisar" }; };',
  '    };']),
+ '    :if ([:len [/user find where name=\"mkm-maintenance\" and comment=$mkMaintTag]] = 1) do={',
+ '        :if (([/ip service get ssh disabled] = false) && (([/ip service get ssh port] != 22) || ([:tostr [/ip service get ssh address]] != \"10.10.0.1/32\"))) do={ :error \"MKM: servico SSH alterado; revisar\" };',
+ '    };',
  '    /interface wireguard disable $mkWg;',
  ...target.fingerprints.flatMap(fp=>[
  '    :foreach c in=[/certificate find where fingerprint="'+fp+'"] do={',
@@ -35,6 +38,7 @@ function cleanupScript(target){
  '        /certificate remove $c;',
  '    };']),
  '    :if ([:len [/user find where name="mkm-maintenance" and comment=$mkMaintTag]] = 1) do={',
+ '        /ip service disable ssh;',
  '        /user ssh-keys remove [find where user="mkm-maintenance"];',
  '        /user remove [find where name="mkm-maintenance" and comment=$mkMaintTag];',
  '        :if ([:len [/user find where group="mkm-maintenance"]] = 0) do={ /user group remove [find where name="mkm-maintenance"]; };',
