@@ -1,6 +1,6 @@
 # Etapa 10 — Gateway administrativo: fechamento e critérios de merge
 
-**Data:** 10/12/2026. **Estado:** desenvolvimento e provas físicas 10.1–10.6 concluídos nos cenários registrados; regressão final 10.7 pendente. Merge de código não equivale a implantação ou liberação comercial.
+**Data:** 10/12/2026. **Estado:** desenvolvimento e provas físicas 10.1–10.6 concluídos nos cenários registrados; regressão final da API aprovada, Electron pendente. Merge de código não equivale a implantação ou liberação comercial.
 
 ## Escopo entregue
 
@@ -75,3 +75,33 @@ descartável e as verificações físicas de leitura restantes com
 novo snapshot de PIDs. Não comprova PIDs durante o primeiro teste
 interrompido; comprova durante a retomada. Merge continua bloqueado
 até os marcadores finais e a regressão do desktop.
+
+## Recibo final da API — 10/12/2026
+
+Retomada na VPS, HEAD 8bc84361208f30c90bfdb9612e7695a5321ba967,
+logs /tmp/mkm-gateway-final.7RMNtw. Reaproveitamento validado
+dos resultados Node/PostgreSQL de 3de5c92 (516/524 aprovados,
+0 falhas, 8 skips opt-in); runtime executado integralmente após
+correção das permissões da fixture. Todos os nove marcadores
+GATEWAY_RUNTIME_*_OK emitidos, incluindo WSS_NGINX, WIREGUARD_REPLAY,
+REVOCATION, CRASH_RECOVERY, DECOMMISSION e PRIVILEGES_SHUTDOWN.
+A correção da fixture resolveu a interrupção observada; nenhum
+código funcional, dependência ou migration foi alterado.
+
+Sete recibos físicos conferidos: 11/12 revoked, 15–19 closed.
+Sessão 19 (pin SSH negativo) reclamada às 19:27:08.654453 UTC
+e encerrada às 19:27:10.080556 UTC, com auditoria e sessão SaaS
+do teste revogada. Sem claim/ticket válido pendente; constraint
+034 validada, inventário sem valores administrativos, operador 1
+habilitado. Monitoramento recente online e PIDs preservados
+durante a retomada. Marcadores:
+GATEWAY_FINAL_PHYSICAL_RECEIPTS_OK,
+GATEWAY_FINAL_NEGATIVE_PIN_RECEIPT_OK,
+GATEWAY_FINAL_SERVICES_UNCHANGED_OK,
+GATEWAY_FINAL_API_STAGE_OK.
+
+Regressão final da API aprovada dentro do escopo executado.
+Oito skips continuam registrados, sem serem contabilizados
+como aprovados. A integração na main permanece condicionada
+à regressão final do Electron e aprovação dos dois PRs;
+não houve merge nem implantação em produção.
