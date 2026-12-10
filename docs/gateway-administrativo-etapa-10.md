@@ -798,3 +798,39 @@ não desfaz migrations da fase 1. Nenhuma alteração na API principal,
 Nginx, RouterOS, flags da API ou autorização do operador.
 A próxima fase atualizará exclusivamente mkm-lab-api e autorizará
 explicitamente o ID de operador confirmado após revisar o serviço.
+
+### Fase 2 — correção e retomada após falha do probe
+
+Execução física do commit 66fba61: backup de HBA em
+/root/mkm-gateway-transport-backup.4yENaN, peer auth aprovado.
+Probe Node 26 como mkm_gateway_transport falhou em
+ERR_INVALID_PACKAGE_CONFIG, ao tentar ler package.json do cwd
+privado /opt/mkm-etapa10-api.1Q0kWX. Falhou antes de consultar
+o guardião; não demonstra falha do guardião ou do WireGuard.
+Trap de reversão executado, pg_reload_conf retornou t. Estado
+resultante ainda precisa ser verificado.
+
+Correção: probes Node executados a partir de /, com importação
+absoluta do runtime. Verifica leitura do package.json instalado
+com ambas as contas de serviço antes de alterar HBA; não amplia
+permissões do worktree ou de diretórios existentes. Erro informa
+número de linha, sem imprimir comando. Novo modo --resume exige
+backup original root-only, HBA igual ao backup, role NOLOGIN,
+escopo lab, ausência de sessões/operadores, units paradas, sockets
+ausentes, contas/grupos esperados, código/dependências instalados
+idênticos ao worktree, ownership e modos restritos, units/drop-in
+e envs idênticos aos esperados, inclusive chave pública atual do hub.
+Não recria contas, não sobrescreve runtime e não repete migrations.
+Se houver divergência, recusa retomada; não limpar manualmente
+nem enfraquecer permissões. Mantém rollback em falha.
+
+Retomada específica desta execução:
+
+```bash
+bash deploy/gateway/physical-lab-transport.sh LAB-FINAL-3-4 \
+  --resume /root/mkm-gateway-transport-backup.4yENaN
+```
+
+Esperados GATEWAY_LAB_RESUME_ARTIFACTS_OK e os quatro marcadores
+da fase 2. Ainda não homologado na VPS. API e RouterOS inalterados;
+nenhum operador autorizado.
