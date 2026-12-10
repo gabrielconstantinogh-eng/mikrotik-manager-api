@@ -30,19 +30,23 @@ fi
 psql_test() {
     docker exec -i "$cid" psql -X -v ON_ERROR_STOP=1 -U postgres -d mkm_gateway_test "$@"
 }
-echo '===== MIGRATIONS 001-033 (DISPOSABLE) ====='
+echo '===== MIGRATIONS 001-034 (DISPOSABLE) ====='
 count=0
 for migration in migrations/[0-9][0-9][0-9]_*.sql; do
     base="${migration##*/}"
-    if [[ "$base" > '033_zzzz' ]]; then continue; fi
+    if [[ "$base" > '034_zzzz' ]]; then continue; fi
+    if [[ "$base" == '034_retire_equipment_credentials.sql' ]]; then
+        psql_test < tests/gateway/legacy-credentials-before.postgres.sql >/dev/null
+    fi
     if ! psql_test < "$migration" > /dev/null; then
         echo "Migration failed: $base" >&2
         exit 1
     fi
     count=$((count+1))
 done
-[[ "$count" == 33 ]]
-[[ "$(psql_test -Atc 'SELECT count(*) FROM public.schema_migrations')" == 33 ]]
-echo 'MIGRATIONS_001_033_OK'
+[[ "$count" == 34 ]]
+[[ "$(psql_test -Atc 'SELECT count(*) FROM public.schema_migrations')" == 34 ]]
+echo 'MIGRATIONS_001_034_OK'
+psql_test < tests/gateway/legacy-credentials-after.postgres.sql
 echo '===== GATEWAY AUTHORIZATION ====='
 psql_test < tests/gateway/authorization.postgres.sql
