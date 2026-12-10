@@ -4,7 +4,7 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 test "$(id -u)" = 0
 test ! -e .env
-for cmd in docker unshare nsenter setpriv mount ip wg nft ss psql python3 timeout openssl; do
+for cmd in docker unshare nsenter setpriv mount ip wg nft ss psql python3 timeout openssl sysctl; do
     command -v "$cmd" >/dev/null || { echo "Missing lab dependency: $cmd" >&2; exit 1; }
 done
 test -x /usr/bin/node
@@ -65,5 +65,5 @@ done
 test "$count" = 32
 echo GATEWAY_RUNTIME_MIGRATIONS_OK
 timeout --kill-after=10s 150s unshare --mount --net --propagation private -- \
-    python3 tests/gateway/runtime-lab.py "$lab"
+    python3 -I tests/gateway/runtime-lab.py "$lab"
 echo GATEWAY_RUNTIME_LAB_OK
