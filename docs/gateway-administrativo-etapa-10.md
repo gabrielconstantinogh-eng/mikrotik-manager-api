@@ -106,3 +106,43 @@ falhar ou ficar órfãos após crash/erro de banco; reconciliação obrigatória
 antes de habilitar tráfego real. O broker de teste não constitui uma prova de
 isolamento ou autorização real em RouterOS. A futura conexão SSH deverá
 verificar o fingerprint no handshake SSH de fato.
+
+### Homologação do núcleo
+
+Node 26.13.1, VPS: 18/18 testes aprovados, nenhum ignorado, git diff --check
+sem saída, commit 8a7460d. Sockets Unix temporários; sem conexão real ao RouterOS.
+
+### Guardião do kernel
+
+gatewayKernelGuard.js reaproveita parsePeers, validação de chave/endereço e
+overlaps do agente WireGuard. Verifica a identidade do namespace (dev/inode
+comparados ao handle independente), interface WireGuard única mkm-hub,
+chave pública esperada do hub antes e depois da inspeção, /32 exclusivo do
+peer vinculado à reserva, ausência de prefixos concorrentes e rota IPv4
+sem gateway/next-hop alternativo, com origem 10.10.0.1 e saída mkm-hub.
+Comandos absolutos, somente wg show interfaces/public-key/allowed-ips e
+ip -j -4 route get; timeout individual 900 ms, sem dump de chaves privadas.
+Erros de execução ou parsing negam acesso. Não usa sudo nem altera o kernel.
+
+Seis testes unitários e um opt-in de kernel real. Para homologar, no worktree:
+
+```bash
+node --test tests/gateway/*.test.js
+unshare --net -- env MKM_GATEWAY_KERNEL_TEST=1 node --test tests/gateway/gatewayKernel.integration.test.js
+```
+
+O segundo teste exige root e um namespace novo contendo somente lo; compara
+com o namespace de PID 1 antes de criar objetos. Usa chaves descartáveis,
+interface mkm-hub local ao novo namespace e rotas de teste, sem endpoints
+WireGuard nem comunicação com roteadores. Não executar com opt-in no hub ativo.
+Resultado esperado: 24 aprovados e 1 ignorado na suite normal, seguido de
+GATEWAY_KERNEL_IDENTITY_OK e 1 aprovado na suite opt-in.
+
+Limites: inspeção é amostragem, não prova contínua de identidade. Ainda não
+há serviço de inspeção privilegiada separado, runtime systemd, coordenação
+atômica com desprovisionamento e reutilização do IP, verificação do caminho
+real de sockets por UID/política de roteamento, nem integração com frontend
+autenticado. O futuro runtime deve usar identidade de namespace independente
+e assegurar que o guardião e o dialer tenham a mesma visão da rota; não deve
+dar CAP_NET_ADMIN ao broker que processa tráfego não confiável. O teste root
+não prova permissões do runtime. Nada instalado ou habilitado nesta entrega.
