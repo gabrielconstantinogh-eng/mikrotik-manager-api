@@ -99,7 +99,8 @@ DO $ BEGIN
  EXCEPTION WHEN check_violation THEN NULL; END;
  IF NOT public.mkm_gateway_end(3,'revoked') THEN RAISE EXCEPTION 'first close receipt missing'; END IF;
  IF public.mkm_decommission_step(1,clock_timestamp())<>'waiting' THEN RAISE EXCEPTION 'second session ignored'; END IF;
- IF NOT public.mkm_gateway_end(4,'revoked') OR public.mkm_gateway_unclosed(1) THEN RAISE EXCEPTION 'fence not drained'; END IF;
+ IF NOT public.mkm_gateway_end(4,'revoked') THEN RAISE EXCEPTION 'second close receipt missing'; END IF;
+ IF public.mkm_gateway_unclosed(1) THEN RAISE EXCEPTION 'fence not drained'; END IF;
  IF public.mkm_decommission_step(1,clock_timestamp())<>'archived' THEN RAISE EXCEPTION 'archive after close failed'; END IF;
  IF (SELECT enabled FROM public.provisioning_address_pool WHERE address='10.10.0.4') THEN RAISE EXCEPTION 'archive released address'; END IF;
  IF public.mkm_decommission_enqueue(1,1,'purge','EXCLUIR 1')<>'pending' THEN RAISE EXCEPTION 'purge enqueue failed'; END IF;
