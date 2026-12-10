@@ -63,7 +63,7 @@ done
 if [[ "$ready" != 1 ]]; then docker logs "$cid" >&2; exit 1; fi
 count=0
 for migration in migrations/[0-9][0-9][0-9]_*.sql; do
-    [[ "$(basename "$migration")" > '032_zzzz' ]] && continue
+    [[ "$(basename "$migration")" > '033_zzzz' ]] && continue
     docker exec -u postgres -i "$cid" psql -X -v ON_ERROR_STOP=1 -U postgres -d mkm_gateway_test < "$migration" >/dev/null
     count=$((count+1))
 done
