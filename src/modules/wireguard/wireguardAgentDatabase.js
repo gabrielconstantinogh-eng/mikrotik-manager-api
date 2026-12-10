@@ -1,5 +1,6 @@
 const { Pool } = require('pg');
 const { isAbsolute, normalize } = require('node:path');
+const { deploymentProfile } = require('../../config/deploymentProfile');
 
 function agentDatabaseConfig(env) {
     const host = env.WIREGUARD_AGENT_DB_SOCKET;
@@ -13,8 +14,12 @@ function agentDatabaseConfig(env) {
         throw new Error('Banco do agente inválido.');
     }
     if (!/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535) throw new Error('Porta inválida.');
+    const profile = env.MKM_DEPLOYMENT_PROFILE === undefined
+        ? null : deploymentProfile(env.MKM_DEPLOYMENT_PROFILE);
+    if (profile && (host !== '/run/postgresql' || database !== profile.database
+        || Number(port) !== profile.dbPort)) throw Error('AGENT_PROFILE_DATABASE_MISMATCH');
     return {
-        host, database, port: Number(port), user: 'mkm_wireguard_agent',
+        host, database, port: Number(port), user: profile?.agentRole ?? 'mkm_wireguard_agent',
         // Production uses local peer authentication, never the API credentials.
         password: '', ssl: false, max: 1, connectionTimeoutMillis: 5000,
         statement_timeout: 5000, application_name: 'mkm-wireguard-agent',
