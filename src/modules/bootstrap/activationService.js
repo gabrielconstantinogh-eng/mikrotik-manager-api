@@ -22,7 +22,7 @@ function sameCandidate(a,b){
 }
 function createActivationService(pool,{
     decrypt=decryptPassword,createClient=credentials=>new RouterOSRestClient(credentials),
-    storeMetrics=storeResourceMetrics
+    storeMetrics=storeResourceMetrics, profile=process.env.MKM_DEPLOYMENT_PROFILE ?? 'lab'
 }={}){
     const inFlight=new Map();
     async function perform(id,actorId){
@@ -32,7 +32,7 @@ function createActivationService(pool,{
         if(!initial){const completed=await receipt(pool,id);if(completed)return completed;throw conflict('ACTIVATION_NOT_READY');}
         let identity,metrics,collectedAt;
         try{
-            address(initial.host);
+            address(initial.host,profile);
             const password=decrypt({ciphertext:initial.password_ciphertext,nonce:initial.password_nonce,authTag:initial.password_auth_tag});
             const router=createClient({host:initial.host,port:8443,username:initial.username,password,
                 transport:'isolated',equipmentId:id,activation:true,
