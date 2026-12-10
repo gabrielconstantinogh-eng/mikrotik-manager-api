@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Disposable PostgreSQL 16 only. Never contacts the host database.
+set -Eeuo pipefail
+umask 077
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
+test "$(id -u)" = 0
+test ! -e .env
+test -z "$(git status --porcelain)"
+docker image inspect postgres:16 >/dev/null
+cid=''
+cleanup(){ if [[ -n "$cid" ]]; then docker rm -f -v "$cid" >/dev/null; fi; }
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+password="$(openssl rand -hex 24)"
+cid="$(docker run --rm -d --network none --pull never -e POSTGRES_PASSWORD="$password" postgres:16)"
+ready=0
+for i in {1..60}; do
+ if docker exec "$cid" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then ready=1; break; fi
+ sleep 1
+done
+test "$ready" = 1
+sql(){ local db="$1"; shift; docker exec -i "$cid" psql -X -U postgres -v ON_ERROR_STOP=1 -d "$db" "$@"; }
+sql postgres -c 'CREATE ROLE mikrotik_manager LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS'
+sql postgres -c 'CREATE DATABASE mikrotik_manager OWNER mikrotik_manager'
+for migration in migrations/[0-9][0-9][0-9]_*.sql; do
+ base="${migration##*/}"
+ [[ "$base" < '037_' ]] || continue
+ { printf '%s\n' 'SET ROLE mikrotik_manager;' 'SET search_path TO public,pg_catalog;'; cat "$migration"; } | sql mikrotik_manager -q >/dev/null
+done
+docker exec "$cid" mkdir -p /tmp/mkm-acl
+for file in rehearse-primary-ownership.sql primary-api-grants.sql primary-technical-grants.sql primary-peer.hba.conf primary-peer.ident.conf; do
+ docker cp "deploy/stable/$file" "$cid:/tmp/mkm-acl/$file"
+done
+echo '===== OWNERSHIP AND GRANTS ====='
+sql mikrotik_manager -f /tmp/mkm-acl/rehearse-primary-ownership.sql
+test "$(sql mikrotik_manager -Atq -c "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'mkm_primary_%'")" = 0
+test "$(sql mikrotik_manager -Atq -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database()")" = mikrotik_manager
+echo MKM_PRIMARY_ROLLBACK_VERIFIED
+# Commit only in this network-isolated throwaway container to test actual login.
+docker exec "$cid" sh -ec "sed 's/^ROLLBACK;$/COMMIT;/' /tmp/mkm-acl/rehearse-primary-ownership.sql | sed '/^\\\\echo MKM_PRIMARY_OWNERSHIP_ROLLED_BACK$/d' > /tmp/mkm-acl/disposable-commit.sql"
+sql mikrotik_manager -f /tmp/mkm-acl/disposable-commit.sql
+# Explicit mappings for each technical OS account, including root enrollment.
+docker exec "$cid" sh -ec '
+ while read -r map os role; do
+  case "$map" in mkm_primary_peer) ;; *) continue;; esac
+  if [ "$os" != root ]; then useradd -M -s /usr/sbin/nologin "$os"; fi
+ done < /tmp/mkm-acl/primary-peer.ident.conf
+ cat /tmp/mkm-acl/primary-peer.ident.conf >> "$PGDATA/pg_ident.conf"
+ { cat /tmp/mkm-acl/primary-peer.hba.conf; cat "$PGDATA/pg_hba.conf"; } > "$PGDATA/pg_hba.conf.new"
+ cat "$PGDATA/pg_hba.conf.new" > "$PGDATA/pg_hba.conf"
+ rm "$PGDATA/pg_hba.conf.new"
+'
+sql postgres -c 'SELECT pg_reload_conf()'
+test "$(sql postgres -Atq -c 'SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL')" = 0
+test "$(sql postgres -Atq -c 'SELECT count(*) FROM pg_ident_file_mappings WHERE error IS NOT NULL')" = 0
+# Enable logins only in the disposable fixture after config validation.
+roles="$(docker exec "$cid" awk '$1=="mkm_primary_peer"{print $2 ":" $3}' /tmp/mkm-acl/primary-peer.ident.conf)"
+peer(){ local os="$1" role="$2" db="$3"; shift 3; docker exec -u "$os" "$cid" psql -X -w -h /var/run/postgresql -U "$role" -d "$db" -v ON_ERROR_STOP=1 "$@"; }
+deny(){ local result; if result="$("$@" 2>&1)"; then echo "Unexpected successful access" >&2; exit 1; fi; printf '%s\n' "$result" | grep -Eq 'FATAL:.*(authentication failed|rejects connection|not permitted to log in|no pg_hba.conf entry)'; }
+for pair in $roles; do
+ os="${pair%%:*}"; role="${pair#*:}"
+ sql postgres -c "ALTER ROLE $role LOGIN"
+done
+for pair in $roles; do
+ os="${pair%%:*}"; role="${pair#*:}"
+ test "$(peer "$os" "$role" mikrotik_manager -Atq -c 'SELECT current_user')" = "$role"
+ deny peer "$os" "$role" postgres -Atq -c 'SELECT current_user'
+ deny peer "$os" mkm_primary_owner mikrotik_manager -Atq -c 'SELECT current_user'
+ if [[ "$role" != mkm_primary_transport ]]; then
+  deny peer "$os" mkm_primary_transport mikrotik_manager -Atq -c 'SELECT current_user'
+ fi
+ deny docker exec -e PGPASSWORD="$password" "$cid" psql -X -w -h 127.0.0.1 -U "$role" -d mikrotik_manager -Atq -c 'SELECT current_user'
+done
+test "$(peer mkm_primary_renewal_verify mkm_primary_renewal_verify mikrotik_manager -Atq -c 'SET ROLE mkm_primary_cert_verifier; SELECT current_user')" = mkm_primary_cert_verifier
+echo MKM_PRIMARY_PEER_ISOLATION_OK
+docker rm -f -v "$cid" >/dev/null
+cid=''
+echo MKM_STAGE_11_DATABASE_SECURITY_OK
