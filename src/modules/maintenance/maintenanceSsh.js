@@ -69,7 +69,7 @@ function createMaintenanceSsh(pool,{enabled=false,keyDirectory,profile='lab',loa
         const result=await pool.query(TARGET,[id]);
         const row=result.rows[0]?.result;
         if(!row)return {status:'denied'};
-        validateTarget(row,id);
+        validateTarget(row,id,profile);
         const files=loadFiles(keyDirectory,id,row.host,row.host_fingerprint,profile);
         let stdout;
         try{({stdout}=await run('/usr/bin/ssh',buildIdentityArgs(row.host,files,profile),{timeout:12000,maxBuffer:8192,encoding:'utf8',env:{PATH:'/usr/bin:/bin',HOME:'/nonexistent',LC_ALL:'C'}}));}
