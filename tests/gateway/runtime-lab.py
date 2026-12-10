@@ -204,6 +204,56 @@ def no_tcp(peer_pid):
             return False
     return True
 
+def verify_wss():
+    # Both API and Nginx run unprivileged under the fixture frontend group.
+    # The temporary certificate is trusted only by this test client.
+    secret=secrets.token_hex(64)
+    env={**BASE_ENV,"MKM_WSS_FIXTURE_SECRET":secret}
+    fixture=LAB/"runtime/tests/gateway/runtime-wss.js"
+    key=LAB/"wss.key"
+    cert=LAB/"wss.crt"
+    cmd("openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
+        "-subj","/CN=127.0.0.1","-addext","subjectAltName=IP:127.0.0.1",
+        "-keyout",str(key),"-out",str(cert))
+    os.chown(key,0,65532)
+    os.chmod(key,0o640)
+    os.chmod(cert,0o644)
+    prefix=LAB/"nginx"
+    prefix.mkdir()
+    os.chown(prefix,1,65532)
+    os.chmod(prefix,0o750)
+    conf=LAB/"nginx.conf"
+    conf.write_text((LAB/"wss.nginx.conf").read_text().replace("__LAB__",str(LAB)))
+    frontend=privilege_args(1)
+    frontend[2]="--regid=65532"
+    with (LAB/"api-wss.log").open("wb") as out:
+        api=child(frontend+[NODE,str(fixture),"server"],env=env,
+                  stdout=out,stderr=subprocess.STDOUT,cwd=LAB/"runtime")
+    try:
+        wait_for(lambda:api.poll() is not None or "WSS_FIXTURE_API_READY" in
+                 (LAB/"api-wss.log").read_text(),"WSS API startup")
+        assert api.poll() is None,"fixture API refused"
+        with (LAB/"nginx-wss.log").open("wb") as out:
+            proxy=child(frontend+["/usr/sbin/nginx","-p",str(prefix)+"/","-c",str(conf)],
+                        env=BASE_ENV,stdout=out,stderr=subprocess.STDOUT)
+        try:
+            wait_for(lambda:proxy.poll() is not None or
+                     "127.0.0.1:14443" in cmd("ss","-Hltn"),"Nginx startup")
+            assert proxy.poll() is None,"fixture Nginx refused"
+            result=subprocess.run([NODE,str(fixture),"client",str(cert)],
+                env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                text=True,check=True,timeout=30,cwd=LAB/"runtime")
+            marker=result.stdout.strip()
+            assert marker.startswith("WSS_FIXTURE_SESSION=")
+            sid=marker.split("=",1)[1]
+            assert sid.isdecimal()
+            wait_for(lambda:receipt(sid,"closed"),"WSS closure receipt")
+            mark("GATEWAY_RUNTIME_WSS_NGINX_OK")
+        finally:
+            stop_child(proxy)
+    finally:
+        stop_child(api)
+
 def main():
     if os.getuid()!=0 or LAB.parent!=Path("/tmp") or not LAB.name.startswith("mkm-gateway-runtime."):
         raise RuntimeError("Invalid lab context")
@@ -287,6 +337,7 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
         cmd(*privilege_args(65534),sys.executable,"-c",deny_code,BROKER_PATH)
         mark("GATEWAY_RUNTIME_SOCKET_ACL_OK")
         broker=start_broker(broker_socket,"broker-first")
+        verify_wss()
         sid,ticket=issue()
         # Two concurrent claims, exactly one successful through real SQL.
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
