@@ -3,11 +3,11 @@ const {enrollmentScript}=require('../maintenance/routerEnrollmentScript');
 const {address}=require('../wireguard/wireguardAdapter');
 const {newWinboxPreflight,addWinboxRule}=require('../gateway/routerWinboxFirewall');
 
-function deliveryScript({id,host,password,keyPassphrase,enrollment=false,winbox=false}){
+function deliveryScript({id,host,password,keyPassphrase,enrollment=false,winbox=false,sshHumanPassword=false}){
     validateId(id);address(host);hashToken(password);hashToken(keyPassphrase);
     if(password===keyPassphrase)throw Error('INVALID_KEY_PASSPHRASE');
     const name='mkm-rest-'+id,file=name+'.crt',template=name+'-request';
-    const maintenance=enrollment?enrollmentScript({id,host,password:issueToken().token}):null;
+    const maintenance=enrollment?enrollmentScript({id,host,password:issueToken().token,sshHumanPassword:sshHumanPassword===true}):null;
     return {
         preflight:[
             ...(maintenance?maintenance.preflight:[]),
