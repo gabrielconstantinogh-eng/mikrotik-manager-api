@@ -3,13 +3,16 @@ const { createAgentPool } = require('../src/modules/wireguard/wireguardAgentData
 const { createWireguardAdapter } = require('../src/modules/wireguard/wireguardAdapter');
 const { withAgentLock } = require('../src/modules/wireguard/wireguardRepository');
 const { reconcileAll } = require('../src/modules/wireguard/wireguardAgent');
+const { assertAgentProfile } = require('../src/modules/wireguard/wireguardAgentProfile');
 
 async function main() {
     if (process.env.WIREGUARD_AGENT_ENABLED !== '1') {
         console.log('WireGuard Agent desabilitado.');
         return;
     }
+    const profile = assertAgentProfile(process.env);
     const wg = createWireguardAdapter({
+        profile: profile?.name,
         name:process.env.WIREGUARD_AGENT_INTERFACE,
         hubPublicKey:process.env.WIREGUARD_AGENT_HUB_PUBLIC_KEY
     });
