@@ -62,3 +62,47 @@ Testes Node usam Fastify inject, JWT real de fixture e pool simulado; não atest
 conexão HTTP com a VPS, quotas distribuídas ou integração com o transporte.
 A próxima fase implementará o broker isolado, a prova de identidade no kernel
 e o gerenciamento real de conexões, com fechamento em caso de falha.
+
+## Homologação HTTP — 10.1
+
+VPS, worktree isolado, Node 26.13.1: npm ci concluído, zero vulnerabilidades
+reportadas, 9/9 testes Node aprovados e git diff --check sem saída. Aviso de
+install scripts do argon2 não foi erro nos testes do gateway; não autorizar
+scripts de instalação automaticamente. A rota segue desativada.
+Etapa 10.1 concluída no escopo inicial do plano de controle.
+
+## Etapa 10.2 — núcleo do broker privado
+
+O protocolo Unix interno MKM1 aceita somente identificadores canônicos de
+usuário e sessão, obtidos pelo frontend confiável, e ticket de uso único.
+Não contém endereço ou porta arbitrária. Repositório do transporte calcula
+hash antes do resgate e verifica destino, protocolo, chave pública WireGuard,
+fingerprint SSH quando aplicável e prazo. O destino fica restrito ao pool
+10.10.0.4–254 e portas 8291/22.
+
+O broker exige injeção explícita do repositório, verificador do peer e dialer.
+Sem configuração padrão que permita acesso à rede. Valida antes e depois
+do connect, e somente então responde OK seguido de newline e transmite bytes.
+O cliente precisa aguardar o OK antes de enviar dados. Fecha os dois sockets
+em erro, negação, alteração de peer, inatividade, prazo máximo ou parada.
+O encerramento é registrado por função SQL restrita; resgate que termina
+depois da desconexão também recebe tentativa de encerramento, sem dial.
+Limites iniciais por processo: 16 slots, handshake 5 s, rechecagem 2 s,
+timeout da rechecagem 2,5 s, inatividade de tráfego 15 min e até 8 h.
+Slots incluem resgates/recibos pendentes. Inatividade mede bytes, não ação humana.
+
+Os testes utilizam sockets Unix temporários e eco binário local, repositório
+e verificador simulados; não usam IP do roteador, namespace existente ou
+banco ativo. Execute node --test tests/gateway/*.test.js (18 testes esperados).
+Não executar alterações nftables, grants, migrations ou instalação de units.
+Não há listener de produção, rota WSS ou autenticação RouterOS neste incremento.
+
+Próximo: guardião do kernel e verificação do /32 exclusivo com identidade do
+hub, runtime não privilegiado com socket Unix protegido, timeout real de
+consulta ao PostgreSQL e estratégia de revogação que serialize encerramento
+com reutilização do IP. A verificação periódica não elimina sozinha a janela
+de corrida nem substitui a sincronização com o reconciliador. Recibos podem
+falhar ou ficar órfãos após crash/erro de banco; reconciliação obrigatória
+antes de habilitar tráfego real. O broker de teste não constitui uma prova de
+isolamento ou autorização real em RouterOS. A futura conexão SSH deverá
+verificar o fingerprint no handshake SSH de fato.
