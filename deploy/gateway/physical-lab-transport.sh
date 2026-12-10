@@ -6,6 +6,18 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 test "$(id -u)" = 0
 test "${1:-}" = LAB-FINAL-3-4
 test ! -e .env
+resume=0
+if [ "$#" -eq 3 ] && [ "$2" = '--resume' ]; then
+    resume=1
+    backup="$3"
+    [[ "$backup" =~ ^/root/mkm-gateway-transport-backup\.[A-Za-z0-9]{6}$ ]]
+    test -d "$backup" && test ! -L "$backup"
+    test "$(stat -c '%u:%a' "$backup")" = 0:700
+    test -f "$backup/pg_hba.conf" && test ! -L "$backup/pg_hba.conf"
+elif [ "$#" -ne 1 ]; then
+    echo 'Usage: physical-lab-transport.sh LAB-FINAL-3-4 [--resume /root/mkm-gateway-transport-backup.XXXXXX]' >&2
+    exit 1
+fi
 test -d node_modules/pg
 test -x /usr/bin/node
 for c in psql runuser systemctl systemd-analyze useradd groupadd getent ip wg flock curl; do
@@ -37,6 +49,7 @@ test "$(systemctl show mkm-lab-api.service -p User --value)" = mkm_lab_api
 test "$(systemctl show mkm-lab-api.service -p WorkingDirectory --value)" = /opt/mkm-routeros-lab
 test "$(ip netns exec mkm-vpn wg show interfaces)" = mkm-hub
 test "$(scalar "SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL")" = 0
+if [ "$resume" = 0 ]; then
 test ! -e "$runtime" && test ! -L "$runtime"
 test ! -e "$config" && test ! -L "$config"
 for unit in "${units[@]}"; do
@@ -57,6 +70,45 @@ for name in mkm_gateway_transport mkm_gateway_guard mkm_gateway_frontend; do
         exit 1
     fi
 done
+else
+    # Resume only a fully installed, rolled-back stage. Do not overwrite
+    # divergent files or silently adopt unknown service accounts.
+    cmp -s -- "$hba" "$backup/pg_hba.conf"
+    for unit in mikrotik-gateway-broker.service mikrotik-gateway-broker.socket mikrotik-gateway-guard.socket; do
+        test "$(systemctl show "$unit" -p ActiveState --value)" = inactive
+    done
+    test ! -e /run/mkm-gateway-broker.sock && test ! -L /run/mkm-gateway-broker.sock
+    test ! -e /run/mkm-gateway-guard.sock && test ! -L /run/mkm-gateway-guard.sock
+    for name in mkm_gateway_transport mkm_gateway_guard; do
+        test "$(id -u "$name")" -gt 0
+        test "$(id -gn "$name")" = "$name"
+        test "$(getent passwd "$name" | cut -d: -f6,7)" = /nonexistent:/usr/sbin/nologin
+        test "$(id -Gn "$name")" = "$name"
+    done
+    getent group mkm_gateway_frontend >/dev/null
+    test -z "$(getent group mkm_gateway_frontend | cut -d: -f4)"
+    test ! -L "$runtime" && test -d "$runtime"
+    test ! -L "$config" && test -d "$config"
+    test "$(stat -c '%U:%G:%a' "$config")" = root:root:700
+    test -z "$(find "$runtime" -xdev \( ! -user root -o ! -group root -o \( ! -type l -a -perm /022 \) \) -print -quit)"
+    for path in src scripts node_modules package.json package-lock.json; do
+        diff -qr -- "$path" "$runtime/$path" >/dev/null
+    done
+    for unit in "${units[@]}"; do
+        dest="/etc/systemd/system/$unit"
+        test ! -L "$dest" && test "$(stat -c '%U:%G:%a' "$dest")" = root:root:644
+        cmp -s -- "deploy/gateway/$unit" "$dest"
+    done
+    dropin=/etc/systemd/system/mikrotik-gateway-broker.service.d/90-physical-lab.conf
+    test ! -L "$dropin" && test "$(stat -c '%U:%G:%a' "$dropin")" = root:root:644
+    cmp -s -- "$dropin" <(printf '%s\n' '[Service]' 'IPAddressAllow=' 'IPAddressAllow=10.10.0.4/32')
+    for file in broker.env guard.env; do
+        test ! -L "$config/$file"
+        test "$(stat -c '%U:%G:%a' "$config/$file")" = root:root:600
+    done
+    cmp -s -- "$config/broker.env" <(printf '%s\n' 'MKM_GATEWAY_RUNTIME_ENABLED=1' 'MKM_GATEWAY_DB_NAME=mkm_routeros_lab' 'MKM_GATEWAY_DB_PORT=55432')
+    echo GATEWAY_LAB_RESUME_ARTIFACTS_OK
+fi
 hub="$(ip netns exec mkm-vpn wg show mkm-hub public-key)"
 peer="$(scalar "SELECT public_key FROM public.provisioning_reservations WHERE id=4")"
 test -n "$hub" && test -n "$peer"
@@ -66,8 +118,12 @@ const {validatePublicKey}=require("./src/modules/provisioning/provisioningValida
 validatePublicKey(process.env.HUB);validatePublicKey(process.env.PEER);
 if(process.env.HUB===process.env.PEER)process.exit(1);
 '
-backup="$(mktemp -d /root/mkm-gateway-transport-backup.XXXXXX)"
-cp -a -- "$hba" "$backup/pg_hba.conf"
+if [ "$resume" = 0 ]; then
+    backup="$(mktemp -d /root/mkm-gateway-transport-backup.XXXXXX)"
+    cp -a -- "$hba" "$backup/pg_hba.conf"
+else
+    cmp -s -- "$config/guard.env" <(printf '%s\n' 'MKM_GATEWAY_GUARD_ENABLED=1' "MKM_GATEWAY_HUB_PUBLIC_KEY=$hub")
+fi
 echo "LAB_TRANSPORT_BACKUP_DIR=$backup"
 hba_changed=0
 role_changed=0
@@ -95,6 +151,7 @@ rollback() {
     exit "$rc"
 }
 trap rollback EXIT
+if [ "$resume" = 0 ]; then
 groupadd --system mkm_gateway_frontend
 useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin mkm_gateway_transport
 useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin mkm_gateway_guard
@@ -117,6 +174,7 @@ test ! -e "$dropin" && test ! -L "$dropin"
 install -d -m 0755 "$dropin"
 printf '%s\n' '[Service]' 'IPAddressAllow=' 'IPAddressAllow=10.10.0.4/32' > "$dropin/90-physical-lab.conf"
 chmod 0644 "$dropin/90-physical-lab.conf"
+fi
 systemd-analyze verify /etc/systemd/system/mikrotik-gateway-broker.service /etc/systemd/system/mikrotik-gateway-broker.socket /etc/systemd/system/mikrotik-gateway-guard.socket /etc/systemd/system/mikrotik-gateway-guard@.service
 # Exact cluster, exact DB/role, local peer only. Prepend before fallback reject.
 tmp="$(mktemp "$hba.gateway.XXXXXX")"
@@ -143,6 +201,10 @@ units_started=1
 systemctl start mikrotik-gateway-guard.socket mikrotik-gateway-broker.socket
 test "$(stat -c '%U:%G:%a' /run/mkm-gateway-guard.sock)" = root:mkm_gateway_transport:660
 test "$(stat -c '%U:%G:%a' /run/mkm-gateway-broker.sock)" = root:mkm_gateway_frontend:660
+# Run unprivileged probes from the installed, readable runtime. Node 26
+# resolves the nearest package.json of its cwd even for eval/absolute require.
+# Do not loosen the root worktree permissions.
+cd -- "$runtime"
 # Guard activated via its actual socket/unit, with the real peer from DB.
 runuser -u mkm_gateway_transport -- /usr/bin/node -e '
 const {createGuardClient}=require(process.argv[1]+"/src/modules/gateway/gatewayGuardProtocol");
