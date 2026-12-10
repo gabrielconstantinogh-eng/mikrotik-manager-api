@@ -146,3 +146,45 @@ autenticado. O futuro runtime deve usar identidade de namespace independente
 e assegurar que o guardião e o dialer tenham a mesma visão da rota; não deve
 dar CAP_NET_ADMIN ao broker que processa tráfego não confiável. O teste root
 não prova permissões do runtime. Nada instalado ou habilitado nesta entrega.
+
+### Homologação do guardião
+
+VPS, Node 26.13.1, commit 18079f5: 24 testes aprovados, um opt-in
+ignorado na suite normal; execução separada com unshare --net aprovou
+1/1 e GATEWAY_KERNEL_IDENTITY_OK. git diff --check sem saída. O kernel
+descartável comprovou identidade, prefixo sobreposto, troca de peer no
+mesmo IP e rota bloqueada. Não houve tráfego administrativo real.
+
+### Separação de privilégios — protocolo e unidades de inspeção
+
+O broker futuro terá UID/GID mkm_gateway_transport e nenhuma capability.
+O guardião terá UID/GID próprio mkm_gateway_guard, CAP_NET_ADMIN como
+única capability e NoNewPrivileges=yes. A unidade de inspeção recusa root,
+UID efetivo divergente ou capabilities inesperadas. Confere namespace por
+handle independente antes de aceitar operação. Não recebe credenciais de
+banco, tickets, JWT nem acesso às chaves de manutenção. A capability é
+poderosa mesmo sem comandos de alteração na aplicação: o código e a
+configuração instalados devem ser root-owned e não graváveis pelos serviços.
+
+Socket activation Accept=yes em /run/mkm-gateway-guard.sock, root:
+mkm_gateway_transport, modo 0660. Apenas o grupo dedicado deve acessar
+esse socket. Protocolo MKM-GUARD1 host chave-publica seguido de newline;
+uma consulta limitada a 128 bytes por conexão e resposta OK/DENIED,
+sem diagnósticos ou listagem de peers. Cliente exige metadados do socket
+e falha fechada em erro ou timeout. A inspeção mantém comandos fixos de
+leitura. Serviço não abre conexões IP; AF_UNIX/AF_NETLINK apenas. Limite
+16 instâncias, tempo máximo de runtime 6 s. O timeout inicial do cliente
+é 2,2 s; deverá ser conciliado com o orçamento de revalidação do broker
+e as medições de carga antes da ativação.
+
+Unidades e guard.env.example são propostas de deploy, não instaladas.
+A flag MKM_GATEWAY_GUARD_ENABLED permanece 0 por padrão. O módulo cliente
+ainda não é conectado ao broker de runtime. Não criar usuários Linux, copiar
+units, habilitar sockets, alterar nftables, banco ou namespace nesta entrega.
+
+Testes: node --test tests/gateway/*.test.js. Esperados 32 aprovados,
+um opt-in ignorado e zero falhas. Testes do protocolo usam streams e
+sockets Unix temporários no mesmo processo, com verificador simulado.
+A execução separada do guardião em systemd, permissões efetivas,
+roteamento sob UID do broker e reconciliação de sessões/reutilização do IP
+continuam pendentes. Não habilitar tráfego real até homologar esses pontos.
