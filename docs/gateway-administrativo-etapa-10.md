@@ -235,3 +235,60 @@ Próximo: runtime do broker não privilegiado, integração com o guardião,
 reconciliação segura de órfãos, revogação persistente de operadores e
 homologação integrada. Não ativar serviços ou tráfego administrativo real
 antes desses pontos. Nenhuma alteração ao banco ativo nesta entrega.
+
+### Homologação da barreira
+
+VPS, Node 26.13.1: 34 aprovados, zero falhas, um opt-in ignorado.
+Migration 031 aplicada em PostgreSQL descartável. A fixture inicial falhou
+por delimitador SQL incorreto; corrigida no commit 670ef75, com reforço
+da expiração do prazo de sessão. Nova execução confirmou
+MIGRATIONS_001_031_OK, GATEWAY_AUTHORIZATION_POSTGRES_OK e
+GATEWAY_LIFECYCLE_FENCE_OK. Nenhuma mudança no banco ativo.
+
+### Runtime do broker (preparação)
+
+scripts/administrative-gateway.js conecta repositório SQL, broker e cliente
+do guardião; exige opt-in explícito MKM_GATEWAY_RUNTIME_ENABLED=1,
+namespace independente, UID não root e todas as máscaras de capabilities
+zeradas, NoNewPrivileges, socket do guardião root:grupo do transporte
+e socket de entrada root-owned 0660 recebido via systemd (um fd, nome
+gateway). O socket de entrada pertence ao grupo separado
+mkm_gateway_frontend, reservado ao futuro frontend confiável. Não
+adicionar usuários humanos a esse grupo, nem conceder acesso a clientes
+externos ao protocolo que transporta sub/sid.
+
+Banco via socket /run/postgresql, role mkm_gateway_transport, peer auth
+a configurar pelo DBA, nome/porta explícitos; sem senha ou URL.
+Startup verifica identidade, presença da migration 031, EXECUTE das
+funções claim/live/end e ausência de EXECUTE issue e privilégios diretos
+nas tabelas gateway. Não equivale a auditoria integral de roles herdadas,
+ACLs de colunas, grants em outras tabelas ou pg_hba. Pool de 4 conexões,
+timeout de conexão/statement 1,2 s e query_timeout 1,8 s; falha ambígua
+de claim pode deixar recibo órfão e não autoriza liberação de IP.
+Não conceder privilégios extras ou usar role proprietária do banco.
+
+A rede é validada também sob UID do broker (ip route get IPv4 com
+ipproto tcp e dport autorizada); o dial usa IPv4 numérico, bind de origem
+10.10.0.1 e porta fixa do protocolo. Guardião independente confirma
+identidade WireGuard. O teste de rota ainda não contempla todos os casos
+de policy routing por origem/porta de origem nem verifica firewall real.
+A unidade systemd usa namespace dedicada, AF_UNIX/AF_INET/AF_NETLINK,
+capabilities vazias e filtro IPAddressAllow 10.10.0.0/24 com deny geral.
+Confirmar suporte efetivo do filtro no host; não depender só dele.
+O timeout inicial de estabelecimento do runtime sobe de 5 para 10 s e
+o de rechecagem de 2,5 para 5 s para acomodar consultas SQL, inspeção de
+rota e chamada Unix; cadência continua 2 s. Esses limites devem ser
+medidos em carga. O broker tenta drenar no shutdown; TimeoutStopSec=20s,
+KillMode=control-group, Restart=no. Falha de recibo solicita parada;
+socket activation pode disparar novamente após saída, logo Restart=no
+não constitui trava persistente. Não habilitar antes da reconciliação.
+
+Novos arquivos de serviço/socket e broker.env.example, flag 0 por padrão.
+Não instalar units, criar usuários, aplicar grants ou abrir portas ainda.
+Sem frontend WSS, sem autenticação no RouterOS, sem verificação SSH
+criptográfica em handshake. Testes de runtime usam configuração simulada,
+injeção de guardião/dialer/rota e execução desabilitada do script;
+não atestam execução com systemd ou banco/kernel reais juntos.
+Suite esperada: 40 aprovados, um opt-in ignorado. Próximo incremento:
+reconciliação de órfãos e revogação persistente, depois homologação
+integrada em ambiente descartável e revisão de privilégios efetivos.
