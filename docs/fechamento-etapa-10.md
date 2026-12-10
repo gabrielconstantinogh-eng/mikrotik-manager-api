@@ -1,6 +1,6 @@
 # Etapa 10 — Gateway administrativo: fechamento e critérios de merge
 
-**Data:** 10/12/2026. **Estado:** desenvolvimento e provas físicas 10.1–10.6 concluídos nos cenários registrados; regressão final da API aprovada, Electron pendente. Merge de código não equivale a implantação ou liberação comercial.
+**Data:** 10/12/2026. **Estado:** desenvolvimento e provas físicas 10.1–10.6 concluídos nos cenários registrados; regressão final da API e do Electron aprovada no escopo de laboratório. Merge de código não equivale a implantação ou liberação comercial.
 
 ## Escopo entregue
 
@@ -105,3 +105,17 @@ Oito skips continuam registrados, sem serem contabilizados
 como aprovados. A integração na main permanece condicionada
 à regressão final do Electron e aprovação dos dois PRs;
 não houve merge nem implantação em produção.
+
+## Encerramento da regressão conjunta
+
+Mint: 97/97 testes aprovados, zero falhas/skips, Main e preload
+compilados no modo dev, seis telas conferidas. Acesso restrito
+Minha VPS coerente com a allowlist independente. Operador confirmou
+que terminal:close não voltou a aparecer na verificação final
+do logout. API: 516/524 casos aprovados, zero falhas, oito skips
+opt-in, além das provas SQL/runtime e sete recibos físicos.
+Total de 613 testes Node aprovados nos dois repositórios.
+Comparação de 8bc8436 com b01762e mostrou apenas documentação
+alterada desde a homologação da API. Critérios de merge de código
+atendidos. Produção, distribuição e pendências de promoção
+continuam fora do escopo; não habilitar flags automaticamente.
