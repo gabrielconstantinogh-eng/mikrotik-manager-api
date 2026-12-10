@@ -16,9 +16,11 @@ INSERT INTO public.provisioning_certificates(reservation_id,csr_sha256,spki_sha2
 INSERT INTO public.provisioning_activations(reservation_id,equipment_id,certificate_id,identity,first_collected_at,activated_by)
  VALUES(1,1,1,'fixture',now(),1);
 INSERT INTO public.gateway_operators(user_id) VALUES(1);
-CREATE ROLE mkm_gateway_lab_api NOLOGIN;
+CREATE ROLE mkm_gateway_lab_api LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
 CREATE ROLE mkm_gateway_transport LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
 GRANT USAGE ON SCHEMA public TO mkm_gateway_lab_api,mkm_gateway_transport;
+GRANT SELECT (id,is_active) ON public.users TO mkm_gateway_lab_api;
+GRANT SELECT (id,user_id,revoked_at,expires_at) ON public.user_sessions TO mkm_gateway_lab_api;
 GRANT EXECUTE ON FUNCTION public.mkm_gateway_issue(bigint,bigint,bigint,text,bytea) TO mkm_gateway_lab_api;
 GRANT EXECUTE ON FUNCTION public.mkm_gateway_claim(bigint,bigint,bytea),public.mkm_gateway_live(bigint),public.mkm_gateway_end(bigint,text),public.mkm_gateway_start_allowed() TO mkm_gateway_transport;
 COMMIT;
