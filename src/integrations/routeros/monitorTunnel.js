@@ -2,18 +2,19 @@ const net = require('node:net');
 const { validateId } = require('../../modules/provisioning/provisioningValidation');
 const { address } = require('../../modules/wireguard/wireguardAdapter');
 
+const {deploymentProfile}=require('../../config/deploymentProfile');
 const SOCKET_PATH = '/run/mkm-monitor-transport/rest.sock';
 const MAX_LINE = 96;
 const REQUEST_TIMEOUT = 5000;
 const REST_PORT = 8443;
 
-function destination(id, host) {
-    return { id: validateId(id), host: address(host) };
+function destination(id, host, profile='lab') {
+    return { id: validateId(id), host: address(host,profile) };
 }
-function parseRequest(line) {
-    const match = /^(MKM1|MKMA1) ([1-9]\d{0,18}) (10\.10\.0\.\d{1,3})\n$/.exec(line);
+function parseRequest(line,profile='lab') {
+    const match = /^(MKM1|MKMA1) ([1-9]\d{0,18}) ([0-9.]{7,15})\n$/.exec(line);
     if (!match) throw new Error('INVALID_REQUEST');
-    const target=destination(match[2],match[3]);
+    const target=destination(match[2],match[3],profile);
     return match[1]==='MKMA1'?{...target,activation:true}:target;
 }
 function tunnelError(code) {
@@ -27,8 +28,9 @@ function socketPath(path) {
     return path;
 }
 
-function connectMonitorTunnel({ id, host, path = SOCKET_PATH, timeout = REQUEST_TIMEOUT, activation = false }) {
-    const target = destination(id,host);
+function connectMonitorTunnel({ id, host, profile='lab', path = deploymentProfile(profile).monitorSocket, timeout = REQUEST_TIMEOUT, activation = false }) {
+    const target = destination(id,host,profile);
+    if(profile==='primary'&&path!==deploymentProfile(profile).monitorSocket)throw tunnelError('MONITOR_TRANSPORT_CONFIG');
     return new Promise((resolve,reject)=>{
         let socket;
         try { socket=net.createConnection({path:socketPath(path)}); }
