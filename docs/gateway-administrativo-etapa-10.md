@@ -834,3 +834,31 @@ bash deploy/gateway/physical-lab-transport.sh LAB-FINAL-3-4 \
 Esperados GATEWAY_LAB_RESUME_ARTIFACTS_OK e os quatro marcadores
 da fase 2. Ainda não homologado na VPS. API e RouterOS inalterados;
 nenhum operador autorizado.
+
+### Fase 2 — runtime independente da árvore de produção
+
+Retomada no commit 74232fa: GATEWAY_LAB_RESUME_ARTIFACTS_OK,
+backup original confirmado, mas GATEWAY_RUNTIME_NOT_READABLE
+para mkm_gateway_transport. A falha ocorreu antes de alteração
+do HBA/LOGIN. O runtime sob /opt/mikrotik-manager/gateway-runtime
+herda a restrição de travessia do diretório privado da API principal
+(causa provável; não foi necessário afrouxar esse diretório).
+
+As duas units passam a usar /opt/mkm-gateway-runtime, independente
+da árvore da API. O instalador em modo resume aceita exclusivamente
+a árvore antiga OU a nova, verifica conteúdo/ownership/modos e
+aceita apenas units exatamente iguais à versão revisada anterior
+ou nova (diferença do caminho). Com serviços parados, role NOLOGIN,
+HBA original e zero sessões/operadores, move a árvore validada para
+o novo caminho e atualiza somente as units que precisam do caminho
+novo. Uma retomada após realocação verifica a árvore nova. Não
+altera modos/ACLs da API principal, não recria contas, não copia
+segredos, não aplica migrations. Se ambos os caminhos existirem ou
+algum arquivo divergir, interrompe. Mantém backup original e
+rollback de HBA/role/sockets; a realocação não é revertida.
+Confirma leitura por ambas as contas antes de modificar HBA;
+namei -l do package.json apenas em caso de nova falha.
+Esperados GATEWAY_LAB_RESUME_ARTIFACTS_OK,
+GATEWAY_LAB_RUNTIME_RELOCATED, GATEWAY_LAB_RUNTIME_ACCESS_OK,
+e os marcadores de peer auth, guard, broker e conclusão.
+Ainda não executado na VPS. A API lab permanece inalterada.
