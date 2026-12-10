@@ -5,7 +5,8 @@
 \if :{?transport_role}
 BEGIN;
 GRANT EXECUTE ON FUNCTION public.mkm_gateway_claim(bigint,bigint,bytea),
- public.mkm_gateway_live(bigint), public.mkm_gateway_end(bigint,text) TO :"transport_role";
+ public.mkm_gateway_live(bigint), public.mkm_gateway_end(bigint,text),
+ public.mkm_gateway_start_allowed() TO :"transport_role";
 COMMIT;
 \else
 \echo 'Missing transport_role; no grants applied'
