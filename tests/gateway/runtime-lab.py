@@ -12,6 +12,8 @@ import sys
 import threading
 import time
 
+if not __debug__:
+    raise RuntimeError("Lab assertions must be enabled")
 LAB = Path(sys.argv[1]).resolve()
 BASE_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 NODE = "/usr/bin/node"
@@ -195,15 +197,21 @@ def receipt(sid,reason):
     return sql("SELECT coalesce(end_reason,'') FROM public.gateway_sessions WHERE id="+sid)==reason
 
 def no_tcp(peer_pid):
-    return not cmd("ss","-Htn","state","established") and not cmd(
-        "nsenter","-t",str(peer_pid),"-n","ss","-Htn","state","established")
+    # Ignore TIME-WAIT tombstones, not live or half-closed connections.
+    for state in ("established","syn-sent","syn-recv","fin-wait-1","fin-wait-2","close-wait","last-ack","closing"):
+        if cmd("ss","-Htn","state",state) or cmd(
+                "nsenter","-t",str(peer_pid),"-n","ss","-Htn","state",state):
+            return False
+    return True
 
 def main():
-    assert os.getuid()==0 and LAB.parent==Path("/tmp")
-    assert LAB.name.startswith("mkm-gateway-runtime.")
+    if os.getuid()!=0 or LAB.parent!=Path("/tmp") or not LAB.name.startswith("mkm-gateway-runtime."):
+        raise RuntimeError("Invalid lab context")
     for ns in ("net","mnt"):
-        assert os.stat("/proc/self/ns/"+ns).st_ino!=os.stat("/proc/1/ns/"+ns).st_ino
-    assert [x["ifname"] for x in json.loads(ip("-j","link","show"))]==["lo"]
+        if os.stat("/proc/self/ns/"+ns).st_ino==os.stat("/proc/1/ns/"+ns).st_ino:
+            raise RuntimeError("Host namespace forbidden")
+    if [x["ifname"] for x in json.loads(ip("-j","link","show"))]!=["lo"]:
+        raise RuntimeError("Expected empty disposable network namespace")
     # Private mount tree; /run of the VPS is not modified.
     cmd("mount","-t","tmpfs","-o","mode=0755,nosuid,nodev","tmpfs","/run")
     Path("/run/postgresql").mkdir()
@@ -268,6 +276,16 @@ with socketserver.ThreadingTCPServer(('10.10.0.4',8291),Handler) as server:
     worker=threading.Thread(target=guard_loop,args=(guard_socket,hub_key),daemon=True)
     worker.start()
     try:
+        # Check DAC with actual different effective UIDs/GIDs, not a mocked stat.
+        deny_code = """import socket,sys
+with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+    try: s.connect(sys.argv[1])
+    except PermissionError: sys.exit(0)
+    sys.exit(1)
+"""
+        cmd(*privilege_args(65532),sys.executable,"-c",deny_code,GUARD_PATH)
+        cmd(*privilege_args(65534),sys.executable,"-c",deny_code,BROKER_PATH)
+        mark("GATEWAY_RUNTIME_SOCKET_ACL_OK")
         broker=start_broker(broker_socket,"broker-first")
         sid,ticket=issue()
         # Two concurrent claims, exactly one successful through real SQL.
