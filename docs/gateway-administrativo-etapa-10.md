@@ -940,3 +940,21 @@ funcionar, não tentar endereço direto nem credenciais legadas.
 Ao terminar, remover conta de teste e grupo dedicado se vazio.
 Pendentes autenticação humana automatizada, isolamento de
 cliente local, UX definitiva e homologação do logout/revogação.
+
+### Primeira autenticação WinBox física
+
+10/12/2026: operador relatou abertura e login manual no WinBox
+nativo pelo gateway. Evidência RouterOS /user active: conta de
+teste mkm-winbox-lab, via=winbox, address=10.10.0.1, grupo dedicado,
+RouterOS 7.22.2. Desktop mostra endereço loopback temporário
+127.0.0.1:42075 e retornos IPC success. Transporte e autenticação
+humana manual comprovados; recibos de claim/encerramento no
+PostgreSQL e revogação ativa ainda precisam de confirmação.
+A captura mostra remember password marcado: tratar credencial
+de teste como potencialmente persistida, desmarcar, remover
+eventual entrada salva e revogar/remover a conta após o teste.
+Não reutilizar a senha. Credenciais de produto ainda não definidas.
+Gateway transporta bytes; ticket autoriza túnel, não autentica
+o usuário no RouterOS. Não conceder policy ao mkm-maintenance
+automaticamente. Avaliar credenciais individuais temporárias,
+worker separado, limpeza durável e modo nativo sem senha em argv.
