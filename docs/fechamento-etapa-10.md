@@ -41,3 +41,37 @@ Migrations 030–034: autorização/tickets, cerca de ciclo de vida, revogação
 6. Investigar recorrência de certificado revogado e distinguir erro TLS/auth/API de ausência de dados na tela Conexões. Preservar validação fail-closed.
 
 A regressão final não foi executada na data de elaboração deste documento; resultados finais devem ser acrescentados antes do merge.
+
+## Regressão 10.7 — primeira execução e retomada
+
+VPS, HEAD 3de5c92c7a49c40d0fd366c6fa29556178ddc123,
+logs privados /tmp/mkm-gateway-final.kUR91T: 73 arquivos de teste,
+524 casos, 516 aprovados, zero falhas/cancelamentos, oito skips
+(integrações opt-in, conforme log). PostgreSQL descartável confirmou
+MIGRATIONS_001_034_OK, GATEWAY_LEGACY_CREDENTIALS_RETIRED_OK,
+GATEWAY_AUTHORIZATION_POSTGRES_OK, GATEWAY_LIFECYCLE_FENCE_OK e
+GATEWAY_REVOCATION_RECOVERY_OK. Runtime descartável avançou até
+GATEWAY_RUNTIME_MIGRATIONS_OK e GATEWAY_RUNTIME_SOCKET_ACL_OK,
+mas a API fixture WSS saiu antes do marcador de readiness.
+Ainda não houve conferência final dos recibos físicos nesta rodada.
+
+A revisão identificou incompatibilidade provável: final-regression.sh
+usa umask 077; run-runtime.sh criava runtime/tests/gateway após
+ajustar permissões da árvore runtime. O UID não privilegiado da
+API não conseguiria atravessar diretórios 0700. O arquivo gerado
+de configuração Nginx também ficava 0600 root. Correções
+2ae6e3e e fa06ef9 explicitam permissões de arquivos não secretos
+(0755 diretórios fixture, 0644 JS; config Nginx root:65532 0640),
+preservam chave TLS 0640 e ACLs, e mostram diagnóstico de startup
+no caso de nova falha. Causa precisa ainda depende de confirmação
+na reexecução; não há alteração em código da API, dependências,
+migrations ou infraestrutura ativa.
+
+Modo --resume-runtime do instalador de regressão valida HEAD,
+ancestralidade, allowlist estrita das mudanças e logs root-only
+anteriores (contagens e marcadores). Reutiliza somente os resultados
+Node/PostgreSQL já aprovados, executa integralmente o runtime
+descartável e as verificações físicas de leitura restantes com
+novo snapshot de PIDs. Não comprova PIDs durante o primeiro teste
+interrompido; comprova durante a retomada. Merge continua bloqueado
+até os marcadores finais e a regressão do desktop.
