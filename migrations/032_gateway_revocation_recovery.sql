@@ -140,6 +140,9 @@ BEGIN
  IF expected<>cardinality(p_ids) THEN RAISE EXCEPTION 'Duplicate recovery ID'; END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='mkm_gateway_transport' AND NOT rolcanlogin)
  OR EXISTS(SELECT 1 FROM pg_stat_activity WHERE usename='mkm_gateway_transport')
+ OR EXISTS(SELECT 1 FROM pg_prepared_xacts WHERE owner='mkm_gateway_transport')
+ OR EXISTS(SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.roleid
+           WHERE r.rolname='mkm_gateway_transport')
  THEN RAISE EXCEPTION 'Transport database role not offline'; END IF;
  LOCK TABLE public.gateway_sessions IN SHARE ROW EXCLUSIVE MODE;
  IF (SELECT count(*) FROM public.gateway_sessions WHERE id=ANY(p_ids)
