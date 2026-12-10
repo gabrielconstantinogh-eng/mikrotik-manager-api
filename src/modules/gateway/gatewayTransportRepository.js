@@ -2,19 +2,17 @@
 
 const { validateId, validatePublicKey } = require('../provisioning/provisioningValidation');
 const { hashGatewayTicket, gatewayPort } = require('./gatewayContract');
-const { isIPv4 } = require('node:net');
+const { profileAddress } = require('../../config/deploymentProfile');
 
-function validateTarget(value) {
+function validateTarget(value, profile='lab') {
     if (!value || typeof value !== 'object') throw new Error('Invalid gateway target');
     const id = validateId(value.id);
     const equipmentId = validateId(value.equipmentId);
     const reservationId = validateId(value.reservationId);
     const port = gatewayPort(value.protocol);
     const host = value.host;
-    if (value.port !== port || !isIPv4(host) || !host.startsWith('10.10.0.')
-        || Number(host.split('.')[3]) < 4 || Number(host.split('.')[3]) > 254) {
-        throw new Error('Invalid gateway destination');
-    }
+    if (value.port !== port) throw Error('Invalid gateway destination');
+    profileAddress(profile,host);
     const wgPublicKey = validatePublicKey(value.wgPublicKey);
     if (value.protocol === 'ssh' && (typeof value.sshFingerprint !== 'string'
         || !/^SHA256:[A-Za-z0-9+/]{43}$/.test(value.sshFingerprint))) {
@@ -30,7 +28,7 @@ function validateTarget(value) {
         protocol: value.protocol, sshFingerprint: value.sshFingerprint, deadlineAt: value.deadlineAt });
 }
 
-function createTransportRepository(pool) {
+function createTransportRepository(pool,{profile='lab'}={}) {
     if (!pool || typeof pool.query !== 'function') throw new TypeError('Gateway pool required');
     async function end(id, reason) {
         validateId(id);
@@ -48,7 +46,7 @@ function createTransportRepository(pool) {
             if (r.rowCount !== 1) throw new Error('Invalid claim receipt');
             const value = r.rows[0]?.target;
             if (value === null) return null;
-            try { return validateTarget(value); }
+            try { return validateTarget(value,profile); }
             catch (error) {
                 // A committed claim with malformed metadata cannot be used.
                 try { await end(value?.id, 'transport_error'); } catch {}
