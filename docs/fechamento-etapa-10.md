@@ -1,0 +1,43 @@
+# Etapa 10 — Gateway administrativo: fechamento e critérios de merge
+
+**Data:** 10/12/2026. **Estado:** desenvolvimento e provas físicas 10.1–10.6 concluídos nos cenários registrados; regressão final 10.7 pendente. Merge de código não equivale a implantação ou liberação comercial.
+
+## Escopo entregue
+
+| Etapa | Entrega | Evidência |
+|---|---|---|
+| 10.1 | Operadores explícitos, tickets de uso único, auditoria | Migration 030, fixture SQL e testes HTTP |
+| 10.2 | Broker separado, guard de kernel, namespace WireGuard, socket Unix, WebSocket autenticado | Runtime descartável com Linux, WireGuard, Nginx/TLS, replay, recuperação e isolamento; atualização final para schema 034 a verificar |
+| 10.3 | WinBox gerenciado, destino exclusivamente loopback, login nativo | LAB-FINAL, RouterOS 7.22.2; autenticação manual e recibos |
+| 10.4 | SSH OpenSSH/PTY, pin RSA previamente verificado, login por senha ou chave pessoal | Migration 033; conexão física por chave e senha |
+| 10.5 | Interface integrada, remoção de credenciais administrativas do inventário | 12 testes API/monitor; migrations 001–034 descartáveis; instalação física 034 validada |
+| 10.6A | Revogação persistente e fechamento real | Sessões 11/12, WinBox 1,059 s e SSH 1,377 s entre revogação e recibo; sem SLA |
+| 10.6B | Logout, quit e pin divergente | Sessões 15–18 encerradas; sessão SaaS do logout revogada; pin negativo 19 rejeitado antes da autenticação e logout da sessão de teste confirmado no Mint |
+
+A arquitetura e histórico detalhados estão em [gateway administrativo](gateway-administrativo-etapa-10.md). O incidente TLS recuperado sem flexibilizar segurança consta em [manual de suporte](suporte-incidente-tls-certificado-revogado.md). Causa original da regressão TLS ainda desconhecida.
+
+## Fluxo e fronteiras
+
+Electron Main solicita ticket por JWT autenticado; alvo/protocolo são decididos no banco. Apenas hash SHA-256 do ticket é persistido; ticket expira em 60 s, uso único, vinculado ao ator e à sessão SaaS. API faz stream autenticado; broker acessa somente o alvo elegível na namespace, após conferir identidade do peer/rota e autorização. Guarda de kernel separada; API não recebe chave privada de manutenção, CA privada nem credencial humana. Limite de sessão 8 h, inatividade 15 min, verificação periódica. Revogação encerra conexões, e a liberação de IP fica cercada até recibo real de fechamento. Auditoria de transporte não é auditoria de comandos nem comprovação de login no RouterOS.
+
+Migrations 030–034: autorização/tickets, cerca de ciclo de vida, revogação/recuperação offline, pin SSH e aposentadoria das senhas administrativas. Credenciais técnicas REST, chaves de manutenção e certificados permanecem separados. O laboratório físico contém zero linhas de senha administrativa e zero credenciais REST legadas a revisar; isto não é inventário de produção.
+
+## Regra de merge 10.7
+
+- Branch feature/administrative-gateway -> main, sem merge automático antes de receber as evidências finais dos dois repositórios.
+- Executar deploy/gateway/final-regression.sh LAB-FINAL-3-4-REGRESSION no worktree de laboratório sem .env; testa arquivos *.test.js/mjs/cjs da suíte, PostgreSQL 16 descartável 001–034 e runtime descartável real (namespace, WG, firewall, TLS/WSS).
+- Conferir recibos físicos 11,12,15–19, auditoria, proteção 034, ausência de claims/tickets válidos pendentes, operador reabilitado e monitoramento online recente. Consultas no banco físico exclusivamente leitura. PIDs dos serviços devem permanecer iguais.
+- Desktop: suíte inteira dos testes, diff limpo, npm run dev, verificação do close tardio durante logout e abertura das páginas. Não repetir todas as provas físicas já aprovadas.
+- Registrar SHAs, totais/skip justificados, marcadores e resultado visual antes de aprovar os PRs. Não aprovar se falha, divergência ou evidência ausente. Não apagar as branches antes de confirmar os merges.
+- Nenhuma aplicação de migration em produção, reinício de produção, habilitação de flags, instalação de units, nem promoção de release físico automática.
+
+## Pendências para produção/distribuição (fora do merge de laboratório)
+
+1. Homologar script de provisionamento com novas regras WinBox e SSH por senha em novo RouterOS, incluindo desprovisionamento/limpeza real. Flags de provisionamento permanecem desligadas no lab implantado; não presumir que a correção manual de firewall se reproduziu automaticamente.
+2. Generalizar escopo de operador/equipamento/tenant e autorização de capacidades: hoje a experiência física é limitada a LAB-FINAL (equipamento 3/reserva 4, operador 1). Não anunciar SaaS multi-tenant pronto.
+3. Inventariar credenciais REST antigas em produção, migrar para contas técnicas, planejar rotação de credenciais humanas e retenção de backups/WAL. Expurgo lógico não é eliminação física de cópias.
+4. Rever ameaça local: listener loopback TCP permite disputa do primeiro cliente; WinBox não possui pin independente no MKM, SSH possui. Login RouterOS continua necessário. Não presumir proteção contra estação comprometida.
+5. Rever dependências, empacotamento, caminhos nativos, autenticação/IPC e observabilidade de produção; capacidade, latência e quotas reais. Proteger logs, segredos e certificados. Não prometer SLA pelas duas amostras de revogação.
+6. Investigar recorrência de certificado revogado e distinguir erro TLS/auth/API de ausência de dados na tela Conexões. Preservar validação fail-closed.
+
+A regressão final não foi executada na data de elaboração deste documento; resultados finais devem ser acrescentados antes do merge.
