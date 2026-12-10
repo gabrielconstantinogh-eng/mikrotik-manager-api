@@ -1,6 +1,6 @@
 const {validateId,hashToken}=require('../provisioning/provisioningValidation');
 const {address}=require('../wireguard/wireguardAdapter');
-function enrollmentScript({id,host,password}){
+function enrollmentScript({id,host,password,sshHumanPassword=false}){
  validateId(id);address(host);hashToken(password);
  const tag='mkm-maintenance-'+id, file=tag+'.pub';
  return {preflight:[
@@ -41,7 +41,11 @@ function enrollmentScript({id,host,password}){
   '            :set mkMaintRules true;',
   '            /ip firewall filter add chain=input action=drop protocol=tcp dst-port=22 comment=$mkMaintTag place-before=[:pick [/ip firewall filter find] 0];',
   '            /ip firewall filter add chain=input action=accept in-interface=$mkIface src-address=10.10.0.1/32 dst-address="'+host+'/32" protocol=tcp dst-port=22 comment=$mkMaintTag place-before=[:pick [/ip firewall filter find] 0];',
-  '            /ip ssh set strong-crypto=yes forwarding-enabled=no password-authentication=no;',
+  // Check successful import before allowing a policy that permits passwords
+  // for users without a key. The maintenance password is random and is not
+  // returned to the operator or persisted by this enrollment generator.
+  '            :if ([:len [/user ssh-keys find where user="mkm-maintenance"]] != 1) do={ :error "MKM: chave de manutencao ausente ou ambigua" };',
+  '            /ip ssh set strong-crypto=yes forwarding-enabled=no password-authentication='+(sshHumanPassword===true?'yes-if-no-key':'no')+';',
   '            :set mkMaintSsh true;',
   '            /ip service set ssh address=10.10.0.1/32 port=22 disabled=no;',
   '        } on-error={',
