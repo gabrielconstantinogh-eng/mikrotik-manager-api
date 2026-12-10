@@ -63,6 +63,13 @@ SQL
 ALTER TABLE public.gateway_sessions ADD CONSTRAINT gateway_physical_lab_scope
  CHECK(equipment_id=3 AND reservation_id=4 AND protocol='winbox');
 CREATE ROLE mkm_gateway_transport NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+-- Remove any direct default privileges on these new objects.
+REVOKE ALL ON public.gateway_sessions,public.gateway_operators FROM mkm_lab_api,mkm_gateway_transport;
+REVOKE ALL ON SEQUENCE public.gateway_sessions_id_seq FROM PUBLIC,mkm_lab_api,mkm_gateway_transport;
+REVOKE ALL ON FUNCTION public.mkm_gateway_claim(bigint,bigint,bytea),
+ public.mkm_gateway_live(bigint),public.mkm_gateway_end(bigint,text),
+ public.mkm_gateway_start_allowed(),public.mkm_gateway_recover_offline(bigint[],text)
+ FROM mkm_lab_api;
 GRANT CONNECT ON DATABASE mkm_routeros_lab TO mkm_gateway_transport;
 GRANT USAGE ON SCHEMA public TO mkm_gateway_transport;
 GRANT EXECUTE ON FUNCTION public.mkm_gateway_issue(bigint,bigint,bigint,text,bytea) TO mkm_lab_api;
@@ -79,6 +86,8 @@ BEGIN
  OR has_table_privilege('mkm_gateway_transport','public.gateway_operators','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
  OR has_table_privilege('mkm_lab_api','public.gateway_sessions','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
  OR has_table_privilege('mkm_lab_api','public.gateway_operators','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+ OR public.mkm_gateway_target(3,4,'winbox') IS NULL
+ OR NOT public.mkm_gateway_start_allowed()
  OR EXISTS(SELECT 1 FROM public.gateway_operators)
  OR EXISTS(SELECT 1 FROM public.gateway_sessions)
  THEN RAISE EXCEPTION 'Unexpected gateway privilege or state'; END IF;
