@@ -1108,3 +1108,23 @@ física do novo script; nenhuma alteração de runtime ou produção
 nesta rodada. Três novos testes de geração; não executam RouterOS.
 Cleanup continua desabilitando SSH gerenciado, sem restaurar
 configurações globais antigas. Sem migrations ou dependências novas.
+
+### Homologação 10.4E — SSH humano por senha
+
+10/12/2026: VPS commit e9ff2d4, 30 testes bootstrap e política
+SSH aprovados, zero falhas/ignorados, git diff --check sem saída.
+Operador confirmou login SSH por senha no terminal integrado do
+Electron, com prompt admin@LAB-MIKROTIK (RouterOS 7.22.2).
+Fluxos principais WinBox e SSH (chave pessoal e senha humana)
+comprovados em hardware. Alteração local assistida da política
+SSH homologada pelo login relatado; novo script automático ainda
+não importado em reserva nova. Flag de provisionamento permanece
+desligada até homologação dessa importação. Não inferir que todos
+os usuários podem usar senha: policy ssh e ausência de chave são
+necessárias com yes-if-no-key. Ainda pendentes recibos SSH de
+encerramento, verificação pós-alteração da manutenção, revogação
+ativa física e teste negativo de pin em handshake completo.
+Próxima etapa 10.5: integração definitiva da interface sem
+credenciais humanas no fluxo gerenciado. Revisar caminho legado
+e disponibilidade por equipamento/protocolo, sem ampliar escopo
+do laboratório nem promover produção automaticamente.
