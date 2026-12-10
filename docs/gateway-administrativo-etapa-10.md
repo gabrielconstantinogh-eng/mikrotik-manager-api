@@ -1326,3 +1326,22 @@ A etapa não inclui mudança no backend ativo ou migrations.
 Regressão integral runtime 034, provisionamento automático em
 novo equipamento, revisão da fronteira de segurança local e
 promoção para produção continuam separados.
+
+### Recibo físico 10.6B — 10/12/2026
+
+VPS commit 468df1d: LOGOUT_SESSION_IDS=15,16 (auth_session_id=3),
+QUIT_SESSION_IDS=17,18 (auth_session_id=4). Todos os quatro
+recibos end_reason=closed, coerentes com fechamento local antes
+de revogação central; não confundir revoked_at da sessão gateway
+com revoked_at de user_sessions. Script comprovou auditoria,
+ausência de sockets/claims, sessão SaaS 3 revogada, monitoramento
+online e PIDs preservados. Marcadores DESKTOP_LOGOUT_OK,
+DESKTOP_QUIT_OK e DESKTOP_CLOSURE_STAGE_OK emitidos com prefixo
+GATEWAY_LAB_. Mint 71/71 testes, prova negativa SSH sessão 19
+rejeitou o pin antes da autenticação e revogou sessão SaaS de
+teste. Recibo SQL específico 19 ainda pendente de conferência
+na regressão final. Pequeno log de close tardio após logout
+corrigido no desktop, sem alteração da API ativa.
+10.6B: cenários físicos previstos aprovados; resta regressão
+final, incluindo conferência de recibos, correção desktop e
+runtime descartável 034. Não promover produção.
