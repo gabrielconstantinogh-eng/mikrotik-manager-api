@@ -1,9 +1,11 @@
 const fs=require('node:fs');
 const path=require('node:path');
+const {profileAddress,deploymentProfile}=require('../../config/deploymentProfile');
 const MAX=9223372036854775807n;
 function fail(code){throw Error(code);}
-function validate(job){
- if(!job||typeof job.id!=='string'||!/^[1-9][0-9]{0,18}$/.test(job.id)||BigInt(job.id)>MAX||typeof job.host!=='string'||!/^10\.10\.0\.(?:[4-9]|[1-9]\d|1\d\d|2[0-4]\d|25[0-4])$/.test(job.host)||typeof job.wg_key!=='string'||! /^[A-Za-z0-9+/]{43}=$/.test(job.wg_key)||Buffer.from(job.wg_key,'base64').toString('base64')!==job.wg_key||Buffer.from(job.wg_key,'base64').every(x=>x===0)||typeof job.automatic!=='boolean'||(job.public_key!==null&&(typeof job.public_key!=='string'||!/^ssh-ed25519 [A-Za-z0-9+/]{68}$/.test(job.public_key)))||(job.pin!==null&&(typeof job.pin!=='string'||!/^SHA256:[A-Za-z0-9+/]{43}$/.test(job.pin)))||(!job.automatic&&!job.pin))fail('INVALID_GC_TARGET');
+function validate(job,profile='lab'){
+ try{profileAddress(profile,job?.host);}catch{fail('INVALID_GC_TARGET');}
+ if(!job||typeof job.id!=='string'||!/^[1-9][0-9]{0,18}$/.test(job.id)||BigInt(job.id)>MAX||typeof job.wg_key!=='string'||! /^[A-Za-z0-9+/]{43}=$/.test(job.wg_key)||Buffer.from(job.wg_key,'base64').toString('base64')!==job.wg_key||Buffer.from(job.wg_key,'base64').every(x=>x===0)||typeof job.automatic!=='boolean'||(job.public_key!==null&&(typeof job.public_key!=='string'||!/^ssh-ed25519 [A-Za-z0-9+/]{68}$/.test(job.public_key)))||(job.pin!==null&&(typeof job.pin!=='string'||!/^SHA256:[A-Za-z0-9+/]{43}$/.test(job.pin)))||(!job.automatic&&!job.pin))fail('INVALID_GC_TARGET');
  return job;
 }
 function stat(p){try{return fs.lstatSync(p);}catch(e){if(e.code==='ENOENT')return null;throw e;}}
@@ -22,8 +24,8 @@ function filesIn(dir,gid){
  for(const n of names){const s=fs.lstatSync(path.join(dir,n));if(!s.isFile()||s.uid!==0||s.gid!==gid||s.nlink!==1||s.size<1||s.size>16384||![0o400,0o440].includes(s.mode&0o777))fail('GC_FILE_METADATA');}
  return names;
 }
-async function removeFiles(root,job,{gid,derive,fingerprint}){
- validate(job);if(!Number.isInteger(gid)||gid<1)fail('GC_GROUP');trustedDirectory(root);
+async function removeFiles(root,job,{gid,derive,fingerprint,profile='lab'}){
+ validate(job,profile);if(profile==='primary'&&root!==deploymentProfile(profile).maintenanceKeys)fail('GC_PATH');if(!Number.isInteger(gid)||gid<1)fail('GC_GROUP');trustedDirectory(root);
  const dir=path.join(root,job.id),quarantine=path.join(root,'.retired-'+job.id);
  const live=stat(dir),staged=stat(quarantine);
  if(live&&staged)fail('GC_DUPLICATE_DIRECTORY');
@@ -47,13 +49,13 @@ async function removeFiles(root,job,{gid,derive,fingerprint}){
  for(const n of NAMES){if(names.includes(n))fs.unlinkSync(path.join(quarantine,n));}
  syncDir(quarantine);fs.rmdirSync(quarantine);syncDir(root);return 'removed';
 }
-async function runKeyGc(client,{inspect,remove,onDeferred=()=>{}}){
+async function runKeyGc(client,{inspect,remove,profile='lab',onDeferred=()=>{}}){
  await client.query('BEGIN');
  try{
   if((await client.query('SELECT pg_try_advisory_xact_lock(704007::bigint) AS acquired')).rows[0]?.acquired!==true){await client.query('ROLLBACK');return 'busy';}
   const job=(await client.query('SELECT public.mkm_key_gc_next() AS target')).rows[0]?.target;
   if(!job){await client.query('COMMIT');return 'idle';}
-  validate(job);
+  validate(job,profile);
   await client.query('SELECT pg_advisory_xact_lock(704008,hashtext($1::text))',[job.id]);
   const current=(await client.query('SELECT public.mkm_key_gc_target($1::bigint) AS target',[job.id])).rows[0]?.target;
   if(!current||Object.keys(job).some(k=>job[k]!==current[k])){await client.query('ROLLBACK');return 'changed';}
