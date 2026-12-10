@@ -4,12 +4,16 @@
 set -euo pipefail
 umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
-NS=mkm-vpn
-IFACE=mkm-hub
-[ "$#" = 2 ]
+# Two arguments retain the original lab deployment contract.
+[ "$#" = 2 ] || [ "$#" = 3 ]
 KEY="$1"
 POLICY="$2"
-PORT=51821
+PROFILE="${3-lab}"
+case "$PROFILE" in
+    lab) NS=mkm-vpn; IFACE=mkm-hub; PORT=51821; SOURCE=10.10.0.1 ;;
+    primary) NS=mkm-primary-vpn; IFACE=mkm-primary; PORT=51822; SOURCE=10.11.0.1 ;;
+    *) echo "Perfil WireGuard inválido." >&2; exit 1 ;;
+esac
 
 [ "$(id -u)" = 0 ]
 [ -f "$KEY" ] && [ ! -L "$KEY" ] && [ "$(stat -c '%u:%a' "$KEY")" = '0:600' ]
@@ -19,6 +23,16 @@ mode="$(stat -c '%a' "$POLICY")"
 (( (8#$mode & 022) == 0 ))
 if [ -e "/run/netns/$NS" ] || ip link show dev "$IFACE" >/dev/null 2>&1; then
     echo "Namespace/interface MKM já existe; recusando alteração." >&2
+    exit 1
+fi
+# Refuse a mismatched policy for the primary profile. Compare with the
+# reviewed repository policy, never accept an arbitrary primary ruleset.
+if [ "$PROFILE" = primary ]; then
+    SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+    cmp -s "$POLICY" "$SCRIPT_DIR/isolation-primary.nft"
+fi
+if ss -H -lun "sport = :$PORT" | grep -q .; then
+    echo "Porta UDP já ocupada." >&2
     exit 1
 fi
 created_ns=0
@@ -42,7 +56,7 @@ created_link=1
 ip link set dev "$IFACE" netns "$NS"
 created_link=0
 ip netns exec "$NS" wg set "$IFACE" private-key "$KEY" listen-port "$PORT"
-ip -n "$NS" address add 10.10.0.1/24 dev "$IFACE"
+ip -n "$NS" address add "$SOURCE/24" dev "$IFACE"
 ip netns exec "$NS" sysctl -qw net.ipv4.ip_forward=0
 ip netns exec "$NS" sysctl -qw net.ipv6.conf.all.forwarding=0
 ip netns exec "$NS" nft -f "$POLICY"
