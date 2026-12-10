@@ -5,6 +5,7 @@ const { lstatSync } = require('node:fs');
 const { validateId } = require('../provisioning/provisioningValidation');
 const { hashGatewayTicket } = require('./gatewayContract');
 const { BROKER_SOCKET } = require('./gatewayRuntime');
+const {deploymentProfile}=require('../../config/deploymentProfile');
 
 // This is a trusted frontend boundary. Actor must be supplied by verified
 // authentication, not request body, URL parameters or client headers.
@@ -24,7 +25,7 @@ function assertBrokerSocket(path = BROKER_SOCKET, {
 }
 
 function createGatewayFrontend({
-    socketPath = BROKER_SOCKET, checkSocket = assertBrokerSocket,
+    profile=process.env.MKM_DEPLOYMENT_PROFILE ?? 'lab', socketPath = deploymentProfile(profile).brokerSocket, checkSocket = assertBrokerSocket,
     connect = net.createConnection, timeoutMs = 12000
 } = {}) {
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs<1 || timeoutMs>15000) {
