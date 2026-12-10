@@ -608,3 +608,100 @@ alterar serviços preexistentes sem inspeção. Nenhuma alteração no
 banco ou ambiente ativo. Implantação futura deve restringir alvo e
 protocolo da primeira prova física ao LAB-FINAL/WinBox no servidor,
 não depender apenas da restrição IPC do desktop.
+
+### WinBox: correção de firewall e integração ao provisionamento
+
+Homologação física preliminar, reserva 4 (LAB-FINAL): TCP 22 e 8443
+responderam pelo hub, 8291 expirou. O ruleset efetivo do hub já
+permitia os três destinos; o RouterOS tinha WinBox habilitado na
+porta 8291, mas a regra input drop da wg-mkm (mkm-bootstrap-4)
+bloqueava WinBox. A primeira tentativa manual com find composto
+em place-before falhou com "no such item". Inserção manual antes
+da regra numerada 6 funcionou; a exceção mkm-gateway-winbox-4
+apareceu imediatamente acima do drop e nc TCP 8291 retornou sucesso.
+Não houve alteração no firewall da VPS, WAN, acesso legado, usuário
+de manutenção ou serviço WinBox. TCP alcançável não é login real.
+
+Novo módulo routerWinboxFirewall.js: tag por reserva, regra input
+accept somente wg-mkm, origem 10.10.0.1/32, destino IP reservado/32,
+TCP 8291. O gerador usa place-before=[:pick [/ip firewall filter
+find] 0], padrão já empregado pelo bootstrap REST/SSH. Não depende
+de numeração manual. Em entrega completa, etapa WINBOX_SETUP depois
+da entrega REST/SSH e antes de REST_REPORT, com tratamento de erro
+existente que desabilita a interface e impede conclusão. Preflight
+recusa serviço WinBox desabilitado/porta não padrão e regras
+gerenciadas WinBox preexistentes; reconsulta imediatamente antes
+de inserir. Não sobrescreve a configuração do serviço, não habilita
+WinBox desabilitado, não muda lista de endereços do serviço, não
+cria conta administrativa e não abre a WAN. Uma restrição adicional
+no serviço ou no firewall raw ainda pode impedir conectividade;
+não se presume prontidão WinBox apenas pela geração do script.
+
+A regra só entra nos novos .rsc quando TODAS as flags do ambiente
+forem 1: PROVISIONING_ENABLED, MKM_ADMIN_GATEWAY_ENABLED,
+MKM_GATEWAY_STREAM_ENABLED, MKM_BOOTSTRAP_DELIVERY_ENABLED e
+MKM_GATEWAY_WINBOX_PROVISIONING_ENABLED. A última é nova e permanece
+ausente/desligada até a implantação controlada. O script de teste
+6A sem entrega REST continua sem regra WinBox. Não reimportar scripts
+de provisionamento em equipamentos ativos.
+
+Cleanup reconhece a tag mkm-gateway-winbox-ID da própria reserva
+mesmo com flags desabilitadas. Depois de verificar identidade WG,
+valida cardinalidade, chain, action, interface, origem, protocolo,
+porta e destino em relação ao endereço /32 marcado da interface.
+Recusa conflito; após desabilitar WG remove apenas o item identificado.
+A remoção física continua assistida pelo mecanismo de cleanup já
+existente, após isolamento central confirmado; não desabilita WinBox
+preexistente nem remove regras legadas.
+
+### Atualização assistida de reservas já provisionadas
+
+scripts/export-winbox-firewall-update.js recebe JSON por stdin
+exclusivamente com id (string), host (IPv4 do pool) e public_key
+(chave pública WireGuard do roteador). Não precisa de .env, não
+conecta ao banco ou à rede, não usa chaves privadas ou credenciais
+de manutenção. Operador confiável deve obter a identidade do
+inventário atual, não de dados fornecidos pelo navegador.
+
+Exemplo exclusivo para LAB-FINAL em ambiente de laboratório,
+após backup do roteador e revisão do estado atual, na VPS:
+
+```bash
+set -o pipefail
+umask 077
+runuser -u postgres -- psql -XAtq -w -h /run/postgresql -p 55432 \
+  -d mkm_routeros_lab -v ON_ERROR_STOP=1 -c "
+SELECT jsonb_build_object('id',r.id::text,'host',host(r.address),'public_key',r.public_key)
+FROM public.provisioning_reservations r
+JOIN public.provisioning_activations a ON a.reservation_id=r.id
+JOIN public.equipments e ON e.id=a.equipment_id AND e.provisioning_reservation_id=r.id
+JOIN public.provisioning_wireguard_peers w ON w.reservation_id=r.id
+JOIN public.provisioning_address_pool p ON p.address=r.address
+WHERE r.id=4 AND e.id=3 AND e.host=host(r.address) AND r.state='key_received'
+AND p.enabled AND w.desired_state='present' AND w.observed_state='installed'
+AND w.error_code IS NULL
+AND NOT EXISTS(SELECT 1 FROM public.provisioning_decommission d WHERE d.reservation_id=r.id)
+AND NOT EXISTS(SELECT 1 FROM public.provisioning_lifecycle l WHERE l.reservation_id=r.id)
+" | node scripts/export-winbox-firewall-update.js > /tmp/mkm-winbox-reserva4.rsc
+```
+
+O .rsc deve ser revisado e importado somente por acesso administrativo
+local ao roteador correspondente, após backup. A chave pública é
+comparada à interface WG, junto com tag da reserva e IP /32. Se a
+regra da própria reserva já existe com campos centrais esperados,
+ativa e antes do drop identificado, não altera nada. Duplicidade,
+identidade divergente ou ordem inválida exige revisão; não move,
+sobrescreve ou remove regras do operador. Essa verificação não é
+uma comparação de todos os matchers possíveis nem uma auditoria
+integral do firewall; regras adicionais podem afetar o alcance.
+Não é atualização remota automática nem worker de frota. LAB-FINAL
+já recebeu a exceção manual e não precisa repetir o procedimento
+para continuar o teste do gateway.
+
+Seis testes novos verificam geração, flags, ordem, identidade,
+limpeza e exportador, além da regressão existente. Não simulam
+execução do interpretador RouterOS nem importação física. A regra
+manual foi homologada por nc; a nova geração e cleanup precisam
+de homologação no RouterOS antes de liberar a flag. Sem migration
+nova, dependência nova, mudança em produção ou implantação nesta
+rodada.
