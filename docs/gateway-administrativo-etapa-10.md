@@ -1020,3 +1020,13 @@ instaladores históricos de fase física continuam 030–032 e não
 devem ser repetidos. Rodar node --test tests/gateway/gatewayRoutes.test.js
 e bash tests/gateway/run-postgres.sh no worktree sem .env.
 Sem nova dependência ou alteração em produção.
+
+### Homologação 10.4A — contrato SSH
+
+VPS, commit 666b0c3: sete testes Node aprovados, zero falhas/ignorados;
+MIGRATIONS_001_033_OK, GATEWAY_AUTHORIZATION_POSTGRES_OK,
+GATEWAY_LIFECYCLE_FENCE_OK, GATEWAY_REVOCATION_RECOVERY_OK.
+git diff --check sem saída. PostgreSQL descartável apenas; migration
+033 ainda não aplicada ao lab físico. Escopo do lab permanece WinBox.
+Próxima entrega: preparador OpenSSH no desktop com pin RSA estrito,
+autenticação humana por chave local/agent e nenhum segredo em argv.
