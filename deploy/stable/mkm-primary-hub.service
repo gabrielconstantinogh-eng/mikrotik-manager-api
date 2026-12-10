@@ -1,0 +1,14 @@
+[Unit]
+Description=MKM primary isolated WireGuard hub
+After=network.target
+Before=mkm-primary-runtime.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+UMask=0077
+ExecStart=/bin/bash /opt/mkm-primary-runtime/deploy/wireguard/primary-hub.sh start
+ExecStop=/bin/bash /opt/mkm-primary-runtime/deploy/wireguard/primary-hub.sh stop
+TimeoutStartSec=60s
+TimeoutStopSec=60s
