@@ -4,8 +4,8 @@ table inet mkm_isolation {
         type filter hook input priority filter; policy drop;
         iifname "lo" accept
         iifname "mkm-primary" ip saddr 10.11.0.0/24 ct state established,related accept
-        # Only the isolated proof service receives new connections.
-        iifname "mkm-primary" ip saddr 10.11.0.4-10.11.0.254 ip daddr 10.11.0.1 tcp dport 8787 accept
+        # Only isolated proof and renewal services receive new connections.
+        iifname "mkm-primary" ip saddr 10.11.0.4-10.11.0.254 ip daddr 10.11.0.1 tcp dport { 8787, 8788 } accept
         iifname "mkm-primary" counter drop
     }
     chain forward {
@@ -15,7 +15,7 @@ table inet mkm_isolation {
     chain output {
         type filter hook output priority filter; policy drop;
         oifname "lo" accept
-        oifname "mkm-primary" ip saddr 10.11.0.1 ip daddr 10.11.0.4-10.11.0.254 tcp sport 8787 ct state established accept
+        oifname "mkm-primary" ip saddr 10.11.0.1 ip daddr 10.11.0.4-10.11.0.254 tcp sport { 8787, 8788 } ct state established accept
         oifname "mkm-primary" ip saddr 10.11.0.1 ip daddr 10.11.0.4-10.11.0.254 tcp dport { 22, 8291, 8443 } accept
         oifname "mkm-primary" ip saddr 10.11.0.1 ip daddr 10.11.0.4-10.11.0.254 icmp type echo-request accept
     }
