@@ -2,19 +2,13 @@
 const pool = require('../../config/database');
 const { lifecycleStatus, lifecycleJoins } = require('../provisioning/lifecycleRead');
 
-const {
-    encryptPassword,
-    decryptPassword
-} = require('../../shared/security/credentialEncryptionService');
-
 const ALLOWED_FIELDS = new Set([
     'name',
     'host',
     'port',
     'username',
     'description',
-    'favorite',
-    'password'
+    'favorite'
 ]);
 
 const MAX_BIGINT = 9223372036854775807n;
@@ -180,34 +174,13 @@ function validateData(data, existing = null) {
         );
     }
 
-    let password = null;
-
-    if (Object.prototype.hasOwnProperty.call(data, 'password')) {
-        if (
-            data.password !== null &&
-            typeof data.password !== 'string'
-        ) {
-            throw new ValidationError(
-                'Senha do equipamento inválida.'
-            );
-        }
-
-        if (
-            typeof data.password === 'string' &&
-            data.password.length > 0
-        ) {
-            password = data.password;
-        }
-    }
-
     return {
         name,
         host,
         port,
         username,
         description,
-        favorite,
-        password
+        favorite
     };
 }
 
@@ -278,59 +251,9 @@ async function getEquipmentById(id) {
     return publicEquipment(result.rows[0]);
 }
 
-async function getEquipmentCredentials(id) {
-    const equipmentId = validateId(id);
-
-    const result = await pool.query(
-        `SELECT
-            host,
-            port,
-            username,
-            password_ciphertext,
-            password_nonce,
-            password_auth_tag,
-            provisioning_reservation_id
-         FROM equipments
-         WHERE id = $1`,
-        [equipmentId]
-    );
-
-    const equipment = result.rows[0];
-
-    if (!equipment) {
-        return null;
-    }
-
-    if (equipment.provisioning_reservation_id != null) {
-        const conflict = new Error('Acesso administrativo exige o gateway gerenciado.');
-        conflict.statusCode = 409;
-        throw conflict;
-    }
-    let password = null;
-
-    if (equipment.password_ciphertext !== null) {
-        password = decryptPassword({
-            ciphertext: equipment.password_ciphertext,
-            nonce: equipment.password_nonce,
-            authTag: equipment.password_auth_tag
-        });
-    }
-
-    return {
-        host: equipment.host,
-        port: equipment.port,
-        username: equipment.username,
-        password
-    };
-}
-
 async function createEquipment(data, actorData) {
     const actor = validateActor(actorData);
     const equipment = validateData(data);
-
-    const encrypted = equipment.password
-        ? encryptPassword(equipment.password)
-        : null;
 
     const client = await pool.connect();
 
@@ -344,12 +267,9 @@ async function createEquipment(data, actorData) {
                 port,
                 username,
                 description,
-                favorite,
-                password_ciphertext,
-                password_nonce,
-                password_auth_tag
+                favorite
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            VALUES ($1, $2, $3, $4, $5, $6)
             RETURNING
                 id,
                 name,
@@ -367,10 +287,7 @@ async function createEquipment(data, actorData) {
                 equipment.port,
                 equipment.username,
                 equipment.description,
-                equipment.favorite,
-                encrypted?.ciphertext ?? null,
-                encrypted?.nonce ?? null,
-                encrypted?.authTag ?? null
+                equipment.favorite
             ]
         );
 
@@ -433,17 +350,12 @@ async function updateEquipment(id, data, actorData) {
         }
 
         if (current.provisioning_reservation_id != null &&
-            ['host','port','username','password'].some(key=>Object.hasOwn(data,key) &&
-                (key==='password'?data[key]!=null&&data[key]!=='':data[key]!==current[key]))) {
+            ['host','port','username'].some(key=>Object.hasOwn(data,key) && data[key]!==current[key])) {
             const conflict = new Error('Configuração administrativa gerenciada exige fluxo próprio.');
             conflict.statusCode=409;
             throw conflict;
         }
         const equipment = validateData(data, current);
-
-        const encrypted = equipment.password
-            ? encryptPassword(equipment.password)
-            : null;
 
         const result = await client.query(
             `UPDATE equipments
@@ -453,20 +365,8 @@ async function updateEquipment(id, data, actorData) {
                 port = $3,
                 username = $4,
                 description = $5,
-                favorite = $6,
-                password_ciphertext = CASE
-                    WHEN $7::BOOLEAN THEN $8
-                    ELSE password_ciphertext
-                END,
-                password_nonce = CASE
-                    WHEN $7::BOOLEAN THEN $9
-                    ELSE password_nonce
-                END,
-                password_auth_tag = CASE
-                    WHEN $7::BOOLEAN THEN $10
-                    ELSE password_auth_tag
-                END
-             WHERE id = $11
+                favorite = $6
+             WHERE id = $7
              RETURNING
                 id,
                 name,
@@ -485,10 +385,6 @@ async function updateEquipment(id, data, actorData) {
                 equipment.username,
                 equipment.description,
                 equipment.favorite,
-                Boolean(encrypted),
-                encrypted?.ciphertext ?? null,
-                encrypted?.nonce ?? null,
-                encrypted?.authTag ?? null,
                 equipmentId
             ]
         );
@@ -575,7 +471,6 @@ async function deleteEquipment(id, actorData) {
 module.exports = {
     listEquipments,
     getEquipmentById,
-    getEquipmentCredentials,
     createEquipment,
     updateEquipment,
     deleteEquipment
