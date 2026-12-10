@@ -11,7 +11,7 @@ const profiles = Object.freeze({
         namespaceHandle: '/run/mkm-gateway-netns',
         brokerSocket: '/run/mkm-gateway-broker.sock',
         guardSocket: '/run/mkm-gateway-guard.sock',
-        transportRole: 'mkm_gateway_transport'
+        transportRole: 'mkm_gateway_transport', agentRole: 'mkm_wireguard_agent'
     }),
     primary: Object.freeze({
         name: 'primary', database: 'mikrotik_manager', dbPort: 5432,
@@ -20,7 +20,7 @@ const profiles = Object.freeze({
         namespaceHandle: '/run/mkm-primary-gateway-netns',
         brokerSocket: '/run/mkm-primary-gateway-broker.sock',
         guardSocket: '/run/mkm-primary-gateway-guard.sock',
-        transportRole: 'mkm_primary_transport'
+        transportRole: 'mkm_primary_transport', agentRole: 'mkm_primary_wg_agent'
     })
 });
 
