@@ -70,6 +70,7 @@ BEGIN
 END $transfer$;
 
 \ir primary-api-grants.sql
+\ir primary-technical-grants.sql
 
 DO $verify$
 BEGIN
