@@ -6,15 +6,16 @@ const {promisify}=require('node:util');
 const {validateId}=require('../provisioning/provisioningValidation');
 const {address}=require('../wireguard/wireguardAdapter');
 const execute=promisify(execFile);
+const {deploymentProfile}=require('../../config/deploymentProfile');
 const PIN=/^SHA256:[A-Za-z0-9+/]{43}$/;
 const TARGET='SELECT public.mkm_maintenance_target($1::bigint) AS result';
 function fail(code){throw Object.assign(Error(code),{code});}
-function validateTarget(row,id){
+function validateTarget(row,id,profile='lab'){
     if(!row||row.reservation_id!==id||typeof row.host_fingerprint!=='string'||!PIN.test(row.host_fingerprint))fail('INVALID_MAINTENANCE_TARGET');
-    validateId(row.equipment_id);address(row.host);return row;
+    validateId(row.equipment_id);address(row.host,profile);return row;
 }
-function validateKnownHosts(text,host,pin){
-    address(host);
+function validateKnownHosts(text,host,pin,profile='lab'){
+    address(host,profile);
     if(typeof pin!=='string'||!PIN.test(pin)||typeof text!=='string'||text.length>4096)fail('INVALID_SSH_PIN');
     const match=/^([^\s]+) ssh-rsa ([A-Za-z0-9+/]+={0,2})\n?$/.exec(text);
     if(!match||match[1]!==host)fail('INVALID_SSH_PIN');
@@ -36,15 +37,16 @@ function trustedFile(file,privateKey){
     if(!stat.isFile()||stat.isSymbolicLink()||stat.uid!==0||stat.nlink!==1||
         (privateKey?![0o400,0o440].includes(stat.mode&0o777):(stat.mode&0o022)!==0)||stat.size<1||stat.size>16384)fail('INSECURE_MAINTENANCE_FILE');
 }
-function loadSshFiles(root,id,host,pin){
+function loadSshFiles(root,id,host,pin,profile='lab'){
+    if(profile==='primary'&&root!==deploymentProfile(profile).maintenanceKeys)fail('INVALID_MAINTENANCE_PATH');
     validateId(id);trustedDirectory(root);const dir=path.join(root,id);trustedDirectory(dir);
     const identity=path.join(dir,'id_ed25519'),knownHosts=path.join(dir,'known_hosts');
     trustedFile(identity,true);trustedFile(knownHosts,false);
-    validateKnownHosts(fs.readFileSync(knownHosts,'utf8'),host,pin);
+    validateKnownHosts(fs.readFileSync(knownHosts,'utf8'),host,pin,profile);
     return {identity,knownHosts};
 }
-function buildIdentityArgs(host,{identity,knownHosts}){
-    address(host);
+function buildIdentityArgs(host,{identity,knownHosts},profile='lab'){
+    address(host,profile);
     for(const file of [identity,knownHosts])if(typeof file!=='string'||!/^\/[A-Za-z0-9_./-]+$/.test(file)||path.normalize(file)!==file)fail('INVALID_MAINTENANCE_PATH');
     return ['-F','/dev/null','-T','-i',identity,
         '-o','IdentitiesOnly=yes','-o','IdentityAgent=none','-o','BatchMode=yes',
@@ -54,13 +56,13 @@ function buildIdentityArgs(host,{identity,knownHosts}){
         '-o','ConnectTimeout=5','-o','ConnectionAttempts=1','-o','ClearAllForwardings=yes','-o','ForwardAgent=no',
         '-o','ForwardX11=no','-o','PermitLocalCommand=no','-o','ProxyCommand=none','-o','ProxyJump=none',
         '-o','ControlMaster=no','-o','ControlPath=none','-o','LogLevel=ERROR',
-        '-b','10.10.0.1','-p','22','mkm-maintenance@'+host,':put [/system identity get name]'];
+        '-b',deploymentProfile(profile).source,'-p','22','mkm-maintenance@'+host,':put [/system identity get name]'];
 }
-function assertNamespace(stat=fs.statSync){
-    const a=stat('/proc/self/ns/net'),b=stat('/run/mkm-maintenance-netns');
+function assertNamespace(stat=fs.statSync,profile='lab'){
+    const a=stat('/proc/self/ns/net'),b=stat(deploymentProfile(profile).maintenanceNamespaceHandle);
     if(a.dev!==b.dev||a.ino!==b.ino)fail('INVALID_NAMESPACE');
 }
-function createMaintenanceSsh(pool,{enabled=false,keyDirectory,loadFiles=loadSshFiles,run=execute,checkNamespace=assertNamespace}={}){
+function createMaintenanceSsh(pool,{enabled=false,keyDirectory,profile='lab',loadFiles=loadSshFiles,run=execute,checkNamespace=()=>assertNamespace(undefined,profile)}={}){
     async function probe(id){
         if(enabled!==true)return {status:'disabled'};
         validateId(id);checkNamespace();
@@ -68,9 +70,9 @@ function createMaintenanceSsh(pool,{enabled=false,keyDirectory,loadFiles=loadSsh
         const row=result.rows[0]?.result;
         if(!row)return {status:'denied'};
         validateTarget(row,id);
-        const files=loadFiles(keyDirectory,id,row.host,row.host_fingerprint);
+        const files=loadFiles(keyDirectory,id,row.host,row.host_fingerprint,profile);
         let stdout;
-        try{({stdout}=await run('/usr/bin/ssh',buildIdentityArgs(row.host,files),{timeout:12000,maxBuffer:8192,encoding:'utf8',env:{PATH:'/usr/bin:/bin',HOME:'/nonexistent',LC_ALL:'C'}}));}
+        try{({stdout}=await run('/usr/bin/ssh',buildIdentityArgs(row.host,files,profile),{timeout:12000,maxBuffer:8192,encoding:'utf8',env:{PATH:'/usr/bin:/bin',HOME:'/nonexistent',LC_ALL:'C'}}));}
         catch{fail('MAINTENANCE_SSH_FAILED');}
         if(typeof stdout!=='string'||!/^[^\x00-\x1f\x7f]{1,255}\r?\n?$/.test(stdout)||!stdout.trim())fail('INVALID_SSH_IDENTITY');
         // Recheck authorization before reporting success; this is not an atomic
