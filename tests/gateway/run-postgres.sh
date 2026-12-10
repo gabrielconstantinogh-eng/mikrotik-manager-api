@@ -30,19 +30,19 @@ fi
 psql_test() {
     docker exec -i "$cid" psql -X -v ON_ERROR_STOP=1 -U postgres -d mkm_gateway_test "$@"
 }
-echo '===== MIGRATIONS 001-032 (DISPOSABLE) ====='
+echo '===== MIGRATIONS 001-033 (DISPOSABLE) ====='
 count=0
 for migration in migrations/[0-9][0-9][0-9]_*.sql; do
     base="${migration##*/}"
-    if [[ "$base" > '032_zzzz' ]]; then continue; fi
+    if [[ "$base" > '033_zzzz' ]]; then continue; fi
     if ! psql_test < "$migration" > /dev/null; then
         echo "Migration failed: $base" >&2
         exit 1
     fi
     count=$((count+1))
 done
-[[ "$count" == 32 ]]
-[[ "$(psql_test -Atc 'SELECT count(*) FROM public.schema_migrations')" == 32 ]]
-echo 'MIGRATIONS_001_032_OK'
+[[ "$count" == 33 ]]
+[[ "$(psql_test -Atc 'SELECT count(*) FROM public.schema_migrations')" == 33 ]]
+echo 'MIGRATIONS_001_033_OK'
 echo '===== GATEWAY AUTHORIZATION ====='
 psql_test < tests/gateway/authorization.postgres.sql
