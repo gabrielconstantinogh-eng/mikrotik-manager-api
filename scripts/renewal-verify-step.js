@@ -3,14 +3,18 @@ const {agentDatabaseConfig}=require('../src/modules/wireguard/wireguardAgentData
 const {validateId}=require('../src/modules/provisioning/provisioningValidation');
 const {createRenewalConfirmation}=require('../src/modules/certificates/renewalConfirmation');
 const {verifyDue}=require('../src/modules/maintenance/renewalScheduling');
+const {deploymentProfile}=require('../src/config/deploymentProfile');
 async function main(){
  if(process.env.MKM_RENEWAL_VERIFY_ENABLED!=='1'||process.getuid()===0||process.argv.length!==3)throw Error('DISABLED');
+ const explicit=process.env.MKM_DEPLOYMENT_PROFILE;
+ const profile=deploymentProfile(explicit ?? 'lab');
+ if(explicit===undefined&&process.env.MKM_VERIFY_DB_NAME==='mikrotik_manager')throw Error('PROFILE_REQUIRED');
  const id=validateId(process.argv[2]);
- const pool=new Pool({...agentDatabaseConfig({WIREGUARD_AGENT_DB_SOCKET:process.env.MKM_VERIFY_DB_SOCKET,WIREGUARD_AGENT_DB_NAME:process.env.MKM_VERIFY_DB_NAME,WIREGUARD_AGENT_DB_PORT:process.env.MKM_VERIFY_DB_PORT}),user:'mkm_renewal_verify',application_name:'mkm-renewal-verify',statement_timeout:8000});
+ const pool=new Pool({...agentDatabaseConfig({MKM_DEPLOYMENT_PROFILE:explicit,WIREGUARD_AGENT_DB_SOCKET:process.env.MKM_VERIFY_DB_SOCKET,WIREGUARD_AGENT_DB_NAME:process.env.MKM_VERIFY_DB_NAME,WIREGUARD_AGENT_DB_PORT:process.env.MKM_VERIFY_DB_PORT}),user:profile.verifyLoginRole,application_name:'mkm-renewal-verify',statement_timeout:8000});
  pool.on('error',()=>console.error('Verifier: pool error'));
  let c;
- try{c=await pool.connect();await c.query('SET ROLE mkm_certificate_verifier');
- const result=await verifyDue(c,id,{enabled:true,createConfirmation:createRenewalConfirmation});console.log(JSON.stringify(result));
+ try{c=await pool.connect();await c.query('SET ROLE '+profile.verifierRole);
+ const result=await verifyDue(c,id,{enabled:true,createConfirmation:(db,options)=>createRenewalConfirmation(db,{...options,profile:profile.name})});console.log(JSON.stringify(result));
  if(['verification_failed','ineligible'].includes(result.status))process.exitCode=2;
  }finally{try{if(c)c.release(true);}finally{await pool.end();}}
 }
