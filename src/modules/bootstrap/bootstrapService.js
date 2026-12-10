@@ -12,7 +12,7 @@ async function transaction(pool,work){
     }catch(e){try{await client.query('ROLLBACK');}catch{}throw e;}
     finally{client.release();}
 }
-function createBootstrapService(pool,{hubPublicKey}){
+function createBootstrapService(pool,{hubPublicKey,profile='lab'}){
     validatePublicKey(hubPublicKey);
     async function claim({id,token,proofToken,publicKey}){
         validateId(id);
@@ -25,6 +25,7 @@ function createBootstrapService(pool,{hubPublicKey}){
                     "UPDATE provisioning_reservations r SET state='key_received',token_hash=NULL,public_key=$3,key_received_at=clock_timestamp() WHERE r.id=$1 AND r.token_hash=$2 AND r.state='reserved' AND r.token_expires_at>clock_timestamp() AND EXISTS(SELECT 1 FROM provisioning_address_pool p WHERE p.address=r.address AND p.enabled) RETURNING r.id::text AS id,host(r.address) AS address",
                     [id,hash,publicKey]);
                 if(!result.rows[0])throw denied();
+                try{address(result.rows[0].address,profile);}catch{throw denied();}
                 await client.query('INSERT INTO provisioning_wireguard_peers(reservation_id) VALUES($1)',[id]);
                 await client.query("INSERT INTO provisioning_bootstrap_sessions(reservation_id,proof_hash,expires_at) VALUES($1,$2,clock_timestamp()+interval '15 minutes')",[id,proofHash]);
                 await client.query("INSERT INTO audit_logs(action,entity_type,entity_id,details) VALUES('provisioning.bootstrap_claimed','provisioning',$1,'{}'::jsonb)",[id]);
@@ -51,11 +52,11 @@ function createBootstrapService(pool,{hubPublicKey}){
     }
     return {claim,status,abort};
 }
-function createProofService(pool){
+function createProofService(pool,{profile=process.env.MKM_DEPLOYMENT_PROFILE ?? 'lab'}={}){
     return async ({id,proofToken},source)=>{
         validateId(id);
         const hash=hashToken(proofToken);
-        try{address(source);}catch{throw denied();}
+        try{address(source,profile);}catch{throw denied();}
         const result=await pool.query('SELECT public.mkm_bootstrap_prove($1::bigint,$2::inet,$3::bytea) AS proven',[id,source,hash]);
         if(result.rows[0]?.proven!==true)throw denied();
         return {status:'tunnel_proven'};
