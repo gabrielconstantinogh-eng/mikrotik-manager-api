@@ -87,7 +87,8 @@ done
 test "$done_receipts" = 1
 test "$(scalar "SELECT count(*) FROM public.audit_logs WHERE entity_type='gateway_session' AND entity_id IN ($ids) AND action='gateway.session_revoked'")" = 2
 test "$(scalar "SELECT count(*) FROM public.audit_logs WHERE entity_type='gateway_session' AND entity_id IN ($ids) AND action='gateway.session_ended' AND details->>'reason'='revoked'")" = 2
-test -z "$(broker_sockets)"
+remaining_sockets="$(broker_sockets)"
+test -z "$remaining_sockets"
 echo GATEWAY_LAB_REVOCATION_RECEIPTS_OK
 echo GATEWAY_LAB_REVOCATION_SOCKETS_CLOSED_OK
 psql_lab -P pager=off -c "SELECT id,protocol,revoked_at,ended_at,end_reason,round(extract(epoch FROM ended_at-revoked_at)::numeric,3) AS seconds_to_close FROM public.gateway_sessions WHERE id IN ($ids) ORDER BY id"
@@ -100,7 +101,8 @@ test "$(pid_of mkm-lab-api.service)" = "$labapi"
 test "$(pid_of mkm-lab-monitor.service)" = "$monitor"
 test "$(pid_of mikrotik-api.service)" = "$prod"
 test "$(pid_of mikrotik-monitor.service)" = "$prodmonitor"
-test -z "$(broker_sockets)"
+remaining_sockets="$(broker_sockets)"
+test -z "$remaining_sockets"
 test "$(scalar "SELECT count(*) FROM public.monitoring_settings WHERE equipment_id=3 AND enabled AND status='online' AND last_success_at>clock_timestamp()-interval '120 seconds'")" = 1
 psql_lab -q <<'SQL'
 BEGIN;
