@@ -910,3 +910,33 @@ root-only. Não reverte migrations ou transporte. A execução
 ainda não foi homologada na VPS. O login nativo, credenciais
 humanas, revogação física e integração Electron real serão
 verificados separadamente. Sem mudança em produção.
+
+### Fase 3 homologada na VPS
+
+Commit 149c6bc: os seis marcadores da fase de API passaram.
+Backup da unit em /root/mkm-gateway-lab-api-backup.GV1Yx1.
+Release /opt/mkm-gateway-lab-api, serviço mkm-lab-api.service,
+loopback 3001, grupo frontend e endpoints confirmados. Produção
+manteve o PID. Operador 1 habilitado explicitamente e escopo
+do banco permanece equipamento 3/reserva 4/WinBox. Ainda não
+há evidência de emissão/claim/encerramento reais desta instalação.
+Não repetir instalador, não promover produção.
+
+### Primeira prova Electron/WinBox real
+
+Usar somente ambiente lab pelo túnel SSH local 127.0.0.1:13001
+para loopback 3001 na VPS. Nenhuma publicação no Nginx.
+Conta humana descartável no RouterOS, nome mkm-winbox-lab,
+grupo dedicado mkm-winbox-lab policy=read,winbox, address
+10.10.0.1/32, senha forte individual definida pela UI local,
+sem compartilhamento/argv/cache intencional. Não reutilizar
+mkm-maintenance nem alterar admin existente. Não usar grupo full
+para a primeira prova; read permite observar estado/configuração,
+não é garantia de ocultação de todos os dados. Não fazer mudanças
+na sessão de teste. Confirmar /user active com nome, via winbox
+e origem do hub durante a sessão, fechar WinBox e conferir
+gateway_sessions sem hash, ticket ou segredos. Se conexão não
+funcionar, não tentar endereço direto nem credenciais legadas.
+Ao terminar, remover conta de teste e grupo dedicado se vazio.
+Pendentes autenticação humana automatizada, isolamento de
+cliente local, UX definitiva e homologação do logout/revogação.
