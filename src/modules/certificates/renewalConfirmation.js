@@ -9,24 +9,24 @@ function bytes(v,length){
     if(typeof v!=='string'||! /^(?:[a-f0-9]{2})+$/.test(v)||v.length>8192||(length&&v.length!==2*length))throw Error('INVALID_RENEWAL_CANDIDATE');
     return Buffer.from(v,'hex');
 }
-function validateCandidate(v,id,job){
+function validateCandidate(v,id,job,profile){
     if(!v||v.reservation_id!==id||v.renewal_id!==job||!fingerprint(v.snapshot)||!fingerprint(v.fingerprint)||
        !fingerprint(v.previous_fingerprint)||v.fingerprint===v.previous_fingerprint||v.username!=='mkm-monitor')throw Error('INVALID_RENEWAL_CANDIDATE');
-    validateId(v.equipment_id);validateId(v.new_certificate_id);validateId(v.previous_certificate_id);address(v.host);
+    validateId(v.equipment_id);validateId(v.new_certificate_id);validateId(v.previous_certificate_id);address(v.host,profile);
     if(v.previous_certificate_id===v.new_certificate_id)throw Error('INVALID_RENEWAL_CANDIDATE');
 }
-function createRenewalConfirmation(pool,{enabled=false,decrypt=decryptPassword,createClient=c=>new RouterOSRestClient(c),now=Date.now}={}){
+function createRenewalConfirmation(pool,{enabled=false,profile=process.env.MKM_DEPLOYMENT_PROFILE ?? 'lab',decrypt=decryptPassword,createClient=c=>new RouterOSRestClient(c),now=Date.now}={}){
     async function candidate(id,job){return (await pool.query(CANDIDATE,[id,job])).rows[0]?.result??null;}
     async function confirm(id,job){
         if(enabled!==true)return {status:'disabled'};
         validateId(id);validateId(job);
         const initial=await candidate(id,job);
         if(!initial)return {status:'not_ready'};
-        validateCandidate(initial,id,job);
+        validateCandidate(initial,id,job,profile);
         const started=now();
         try{
             const password=decrypt({ciphertext:bytes(initial.ciphertext),nonce:bytes(initial.nonce,12),authTag:bytes(initial.auth_tag,16)});
-            const router=createClient({host:initial.host,port:8443,username:initial.username,password,transport:'isolated',equipmentId:initial.equipment_id,
+            const router=createClient({host:initial.host,port:8443,username:initial.username,password,transport:'isolated',...(profile==='primary'?{profile}:{}),equipmentId:initial.equipment_id,
                 async getCertificateFingerprints(){
                     const current=await candidate(id,job);
                     // Never accept the old leaf, even during the overlap.
