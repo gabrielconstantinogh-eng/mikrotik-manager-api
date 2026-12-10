@@ -1236,3 +1236,45 @@ Instalador ainda não executado. Próximo: fechar sessões WinBox/SSH,
 executar uma vez, confirmar marcadores e então validar abertura
 pela interface/recibos/revogação na 10.6. Nenhuma alteração
 realizada no ambiente ativo nesta rodada.
+
+### Homologação física 10.5B e prova de revogação 10.6A
+
+VPS, commit 80e30d6: os oito marcadores da implantação 034
+foram emitidos. LEGACY_ROWS_BEFORE=0 e
+LEGACY_MONITOR_ROWS_REQUIRING_REVIEW=0. Backup root-only
+/root/mkm-gateway-lab-credentials-backup.MgZVSu com checksum
+confirmado. Release 034 ativo, CHECK validado, credenciais REST
+inalteradas, nova coleta online e PIDs de monitor/broker/produção
+preservados. Não houve remoção de senha histórica nessa instância
+porque não havia valores. Produção e backups anteriores ainda
+precisam de revisão independente antes de promoção.
+
+10.6A: deploy/gateway/physical-lab-revocation.sh
+LAB-FINAL-3-4-REVOKE-OPERATOR-1, execução interativa na VPS,
+exclusivamente banco lab 55432/034, operador 1, equipamento 3,
+reserva 4. Antes, abrir exatamente uma sessão WinBox e uma SSH
+pela interface, autenticar no RouterOS e manter ambas abertas.
+Não executar comandos de alteração no roteador durante a prova.
+Confirma dois sockets TCP ESTAB do PID do broker em mkm-vpn,
+monitor online recente e serviços esperados. Em transação,
+bloqueia a linha do operador, exige exatamente os dois claims
+vivos e ausência de tickets ainda válidos não reclamados,
+desabilita apenas gateway_operators.enabled e registra auditoria.
+Aguarda até 20 verificações de recibos, exige revoked_at, ended_at,
+reason=revoked, ausência de hash e recibos de revogação e
+encerramento das duas sessões. Confere ausência de sockets TCP
+do broker para o roteador, mostra duração revogação->recibo.
+Operador confirma no Mint fechamento do WinBox, fim do SSH e
+recusa de nova abertura enquanto autorização desabilitada.
+Não fazer logout do SaaS nesse teste. Mediante entrada explícita
+RESTAURAR, revalida PIDs, sockets, monitoramento e ausência de
+claims/tickets válidos antes de reabilitar o operador e auditar.
+Sessões anteriores permanecem revogadas; nova abertura exige
+novo ticket. Em falha/interrupção após desabilitação, não restaura
+automaticamente; manter negado até verificar recibos/sockets e
+estado do operador, sem editar ended_at manualmente. Nenhuma
+mudança na conta humana RouterOS, credencial técnica, firewall,
+serviço ou produção. Teste ainda não executado na VPS. A prova
+cobre revogação central por operador, não todos os gatilhos nem
+a proteção contra disputa local de porta; logout, teste negativo
+do host SSH e demais cenários permanecem no plano 10.6.
