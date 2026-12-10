@@ -31,7 +31,8 @@ if [ "$PROFILE" = primary ]; then
     SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
     cmp -s "$POLICY" "$SCRIPT_DIR/isolation-primary.nft"
 fi
-if ss -H -lun "sport = :$PORT" | grep -q .; then
+listeners="$(ss -H -lun "sport = :$PORT")"
+if [[ -n "$listeners" ]]; then
     echo "Porta UDP já ocupada." >&2
     exit 1
 fi
