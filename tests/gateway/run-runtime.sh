@@ -4,7 +4,7 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 test "$(id -u)" = 0
 test ! -e .env
-for cmd in docker unshare nsenter setpriv mount ip wg nft ss psql python3 timeout openssl sysctl; do
+for cmd in docker unshare nsenter setpriv mount ip wg nft ss psql python3 timeout openssl sysctl nginx; do
     command -v "$cmd" >/dev/null || { echo "Missing lab dependency: $cmd" >&2; exit 1; }
 done
 test -x /usr/bin/node
@@ -28,16 +28,21 @@ chmod 0755 "$lab/db" "$lab/runtime"
 cp -a src scripts node_modules package.json "$lab/runtime/"
 chmod -R a+rX,go-w "$lab/runtime"
 cp tests/gateway/runtime-fixture.postgres.sql "$lab/fixture.sql"
+mkdir -p "$lab/runtime/tests/gateway"
+cp tests/gateway/runtime-wss.js "$lab/runtime/tests/gateway/"
+cp tests/gateway/runtime-wss.nginx.conf "$lab/wss.nginx.conf"
 cp deploy/wireguard/isolation.nft "$lab/isolation.nft"
 cat > "$lab/hba.conf" <<'HBA'
 local all postgres peer map=mkm_lab
 local mkm_gateway_test mkm_gateway_transport peer map=mkm_lab
+local mkm_gateway_test mkm_gateway_lab_api peer map=mkm_lab
 local all all reject
 HBA
 cat > "$lab/ident.conf" <<'IDENT'
 mkm_lab postgres postgres
 mkm_lab root postgres
 mkm_lab nobody mkm_gateway_transport
+mkm_lab daemon mkm_gateway_lab_api
 IDENT
 chmod 0644 "$lab/hba.conf" "$lab/ident.conf"
 image="${MKM_GATEWAY_TEST_PG_IMAGE:-postgres:16}"
