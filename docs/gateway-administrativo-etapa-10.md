@@ -458,3 +458,48 @@ Nginx em lab; túnel Electron em loopback e autenticação WinBox distinta
 das credenciais de manutenção. O canal de dados comum pode transportar
 WinBox e SSH de acordo com o protocolo vinculado ao ticket no banco;
 não inferir protocolo a partir de endereço solicitado pelo cliente.
+
+### Homologação da fronteira privada
+
+VPS, Node 26.13.1, commit e9194a6: 45 testes aprovados, zero falhas,
+um opt-in de kernel ignorado. git diff --check sem saída.
+
+### Endpoint WebSocket de transporte
+
+GET /gateway/stream com upgrade WebSocket, subprotocolo mkm-gateway-v1,
+Authorization: Bearer (JWT) e X-MKM-Gateway-Ticket (ticket canônico).
+Sem credenciais em URL/query string, cookies ou Origin de navegador.
+O cliente será o processo principal do Electron. A identidade vem do
+JWT validado por app.authenticate (inclui sessão ativa no PostgreSQL).
+O ticket passa ao broker somente após autenticação; SQL continua
+vinculando ator/sessão, reserva e protocolo. O caminho GET comum não
+oferece transporte HTTP. Nenhum destino fornecido pelo cliente é usado.
+
+Após resgate e conexão no broker, o servidor envia um único frame texto
+READY. O cliente deve aguardar esse frame para transmitir; o tráfego
+seguinte é exclusivamente binário. Limite de mensagem 64 KiB, buffer
+de escrita 256 KiB, compressão desabilitada, limite por processo 16
+conexões, rate limit 10 upgrades/minuto por ator autenticado, ping/pong
+de 30 s, pausa e retomada por backpressure e fechamento em ambos os
+lados. Cancelamento durante a abertura aborta a conexão Unix. Não há
+retry automático. Shutdown encerra WebSockets e upstreams.
+
+Dependências fixadas @fastify/websocket 11.3.7 e ws 8.23.0, lockfile
+atualizado com metadados e integridades de lockfile público, ainda
+sujeito à validação npm ci e npm audit contra o registro na VPS.
+Não atualizar dependências existentes sem necessidade. O plugin é
+registrado antes das rotas e somente quando PROVISIONING_ENABLED,
+MKM_ADMIN_GATEWAY_ENABLED e MKM_GATEWAY_STREAM_ENABLED forem 1.
+Flags continuam desabilitadas; não reiniciar API ativa. Nenhuma
+migration, grant, configuração Nginx ou unidade instalada é alterada.
+
+Seis testes novos com Fastify/JWT e WebSocket reais em loopback, mock
+do frontend e servidor eco TCP descartável. Cobrem autenticação,
+restrições de upgrade, bytes binários, cancelamento, limites, negação
+e encerramento. Esperados 51 aprovados + 1 opt-in ignorado.
+Não demonstram TLS/WSS efetivo, Nginx, operação com broker/RouterOS
+real, testes de carga/backpressure sob saturação ou credenciais humanas.
+Próximo: integrar caminho externo em laboratório e implementar
+túnel loopback no Electron, preservando acesso legado. Antes de
+expor rota, revisar configuração de logs e TLS, grupo do socket,
+limites de conexões no proxy e permissões do serviço.
