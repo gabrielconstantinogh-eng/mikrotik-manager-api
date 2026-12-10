@@ -1,7 +1,9 @@
 const net=require('node:net');
 const {MAX_LINE,REST_PORT,parseRequest}=require('../../integrations/routeros/monitorTunnel');
 
-function createMonitorBroker({ authorize, dial = target => net.createConnection({host:target.host,port:REST_PORT,family:4}),
+const {deploymentProfile,profileAddress}=require('../../config/deploymentProfile');
+
+function createMonitorBroker({ authorize, profile='lab', dial = target => net.createConnection({host:target.host,port:REST_PORT,family:4,...(profile==='primary'?{localAddress:deploymentProfile(profile).source}:{})}),
     maxSessions=128, handshakeMs=4000, lifetimeMs=30000 }={}) {
     if(typeof authorize!=='function') throw new Error('Autorização obrigatória.');
     const active=new Set();
@@ -39,7 +41,7 @@ function createMonitorBroker({ authorize, dial = target => net.createConnection(
             if(nl<0)return;
             if(nl!==buffer.length-1||buffer.some(byte=>byte>127))return fail('DENIED');
             let target;
-            try{target=parseRequest(buffer.toString('ascii'));}catch{return fail('DENIED');}
+            try{target=parseRequest(buffer.toString('ascii'),profile);}catch{return fail('DENIED');}
             phase='authorizing';client.pause();
             try {
                 if(await authorize(target)!==true)return fail('DENIED');
@@ -69,8 +71,9 @@ function createMonitorBroker({ authorize, dial = target => net.createConnection(
     return {server,close(){for(const socket of active)socket.destroy();server.close();}};
 }
 
-function createAuthorization(pool,{activationEnabled=false}={}) {
+function createAuthorization(pool,{activationEnabled=false,profile='lab'}={}) {
     return async ({id,host,activation})=>{
+        try{profileAddress(profile,host);}catch{return false;}
         if(activation===true){
             if(!activationEnabled)return false;
             const result=await pool.query('SELECT public.mkm_activation_transport_allowed($1::bigint,$2::text) AS allowed',[id,host]);
