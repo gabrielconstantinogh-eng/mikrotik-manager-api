@@ -1,8 +1,9 @@
 const {hashToken,validateId,issueToken}=require('../provisioning/provisioningValidation');
 const {enrollmentScript}=require('../maintenance/routerEnrollmentScript');
 const {address}=require('../wireguard/wireguardAdapter');
+const {newWinboxPreflight,addWinboxRule}=require('../gateway/routerWinboxFirewall');
 
-function deliveryScript({id,host,password,keyPassphrase,enrollment=false}){
+function deliveryScript({id,host,password,keyPassphrase,enrollment=false,winbox=false}){
     validateId(id);address(host);hashToken(password);hashToken(keyPassphrase);
     if(password===keyPassphrase)throw Error('INVALID_KEY_PASSPHRASE');
     const name='mkm-rest-'+id,file=name+'.crt',template=name+'-request';
@@ -10,6 +11,7 @@ function deliveryScript({id,host,password,keyPassphrase,enrollment=false}){
     return {
         preflight:[
             ...(maintenance?maintenance.preflight:[]),
+            ...(winbox===true?newWinboxPreflight():[]),
             '    :local mkCert "'+name+'";',
             '    :local mkCertFile "'+file+'";',
             '    :local mkTemplate "'+template+'";',
@@ -69,6 +71,7 @@ function deliveryScript({id,host,password,keyPassphrase,enrollment=false}){
             '        /ip service set www-ssl certificate=$mkCert address=10.10.0.1/32 port=8443 tls-version=only-1.2 disabled=no;',
             '        :set mkWebChanged true;',
             ...(maintenance?maintenance.install:[]),
+            ...(winbox===true?['        :set mkStage "WINBOX_SETUP";',...newWinboxPreflight(),addWinboxRule(id,host)]:[]),
             '        :set mkStage "REST_REPORT";',
             '        :local mkReportBody [:serialize to=json options=json.no-string-conversion value={"id"=$mkId;"proofToken"=$mkProof;"fingerprint"=$mkFingerprint}];',
             '        :local mkReport [/tool fetch url="http://10.10.0.1:8787/rest-report" src-address=$mkHost http-method=post http-header-field="Content-Type:application/json" http-data=$mkReportBody http-max-redirect-count=0 idle-timeout=5s output=user as-value];',
