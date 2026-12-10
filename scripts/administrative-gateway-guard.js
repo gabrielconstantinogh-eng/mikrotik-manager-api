@@ -20,13 +20,16 @@ function assertGuardPrivileges(status, uid, euid) {
     }
 }
 
+const {deploymentProfile}=require('../src/config/deploymentProfile');
+
 async function main() {
     if (process.env.MKM_GATEWAY_GUARD_ENABLED !== '1') throw Error('GUARD_DISABLED');
     assertGuardPrivileges(fs.readFileSync('/proc/self/status','utf8'),process.getuid(),process.geteuid());
-    assertNamespace();
-    const guard = createKernelGuard({hubPublicKey:process.env.MKM_GATEWAY_HUB_PUBLIC_KEY});
+    const profile=deploymentProfile(process.env.MKM_DEPLOYMENT_PROFILE ?? 'lab');
+    assertNamespace(profile.namespaceHandle);
+    const guard = createKernelGuard({profile:profile.name,hubPublicKey:process.env.MKM_GATEWAY_HUB_PUBLIC_KEY});
     process.stdin.on('error', () => {});
-    return serveGuard(process.stdin, guard.verifyPeer);
+    return serveGuard(process.stdin, guard.verifyPeer,profile.name);
 }
 function reply(result) {
     process.stdout.on('error', () => process.exit(1));
