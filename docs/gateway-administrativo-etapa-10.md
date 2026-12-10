@@ -958,3 +958,33 @@ Gateway transporta bytes; ticket autoriza túnel, não autentica
 o usuário no RouterOS. Não conceder policy ao mkm-maintenance
 automaticamente. Avaliar credenciais individuais temporárias,
 worker separado, limpeza durável e modo nativo sem senha em argv.
+
+### Decisão definitiva: gateway de transporte, não cofre de credenciais humanas
+
+Aprovado pelo responsável do projeto após prova física: para equipamentos
+gerenciados, MKM apenas autoriza, estabelece, mantém e encerra o transporte
+administrativo. O técnico autentica diretamente no WinBox/RouterOS com sua
+própria identidade. Não criar usuário administrativo no provisionamento,
+não gerar, receber, armazenar, recuperar ou injetar senha humana; não
+ampliar permissões de mkm-maintenance. As propostas anteriores de
+credenciais humanas temporárias e login automático ficam superadas.
+mkm-monitor continua REST de leitura, mkm-maintenance continua identidade
+técnica separada de manutenção com escrita/FTP já previstas. A exceção
+WinBox no firewall segue automatizada sob a flag existente, ainda sujeita
+à homologação do novo .rsc. Não confundir ticket do túnel com autenticação
+RouterOS. Auditoria registra metadados da sessão de transporte, não senha,
+login RouterOS, conteúdo ou comandos. WinBox pode persistir credenciais
+por decisão do usuário fora do MKM. Conta temporária mkm-winbox-lab deve
+ser retirada ao encerrar a prova. Fluxo legado ainda contém credenciais:
+revisão/migração e eliminação controlada do armazenamento humano legado
+são pendências antes de afirmar que todo o produto atende esta decisão.
+
+Próximo: conferir recibos reais de emissão/claim/encerramento, sem
+selecionar ticket_hash ou segredos. Depois, prova de revogação ativa
+e Etapa 10.4 SSH com identidade humana independente. O SSH atual foi
+configurado password-authentication=no para a manutenção; não mudar
+essa política silenciosamente, reutilizar chave oficial de manutenção
+ou elevar permissões. Preferir chaves humanas já autorizadas e pin de
+host verificado; definir compatibilidade com login por senha separadamente.
+A restrição física do banco permanece WinBox até decisão explícita
+de expansão do laboratório. Nenhuma mudança de runtime nesta rodada.
