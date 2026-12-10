@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Stage 2: install only the isolated broker and guard for the physical lab.
 # No API restart, public route, operator enablement or changes to RouterOS.
-set -euo pipefail
+set -Eeuo pipefail
+# Report only line numbers, not commands (which may contain environment data).
+trap 'echo "GATEWAY_TRANSPORT_ERROR_LINE=$LINENO" >&2' ERR
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 test "$(id -u)" = 0
 test "${1:-}" = LAB-FINAL-3-4
@@ -175,6 +177,13 @@ install -d -m 0755 "$dropin"
 printf '%s\n' '[Service]' 'IPAddressAllow=' 'IPAddressAllow=10.10.0.4/32' > "$dropin/90-physical-lab.conf"
 chmod 0644 "$dropin/90-physical-lab.conf"
 fi
+# Check traversal/readability with both service identities before changing HBA.
+for name in mkm_gateway_transport mkm_gateway_guard; do
+    if ! (cd / && runuser -u "$name" -- test -r "$runtime/package.json"); then
+        echo "GATEWAY_RUNTIME_NOT_READABLE: $name ($runtime)" >&2
+        exit 1
+    fi
+done
 systemd-analyze verify /etc/systemd/system/mikrotik-gateway-broker.service /etc/systemd/system/mikrotik-gateway-broker.socket /etc/systemd/system/mikrotik-gateway-guard.socket /etc/systemd/system/mikrotik-gateway-guard@.service
 # Exact cluster, exact DB/role, local peer only. Prepend before fallback reject.
 tmp="$(mktemp "$hba.gateway.XXXXXX")"
@@ -201,10 +210,10 @@ units_started=1
 systemctl start mikrotik-gateway-guard.socket mikrotik-gateway-broker.socket
 test "$(stat -c '%U:%G:%a' /run/mkm-gateway-guard.sock)" = root:mkm_gateway_transport:660
 test "$(stat -c '%U:%G:%a' /run/mkm-gateway-broker.sock)" = root:mkm_gateway_frontend:660
-# Run unprivileged probes from the installed, readable runtime. Node 26
-# resolves the nearest package.json of its cwd even for eval/absolute require.
-# Do not loosen the root worktree permissions.
-cd -- "$runtime"
+# Use a neutral readable cwd. Absolute imports point to the installed
+# runtime; the temporary frontend UID does not need access to that runtime.
+# Node 26 inspects the nearest package.json of its cwd even for eval.
+cd /
 # Guard activated via its actual socket/unit, with the real peer from DB.
 runuser -u mkm_gateway_transport -- /usr/bin/node -e '
 const {createGuardClient}=require(process.argv[1]+"/src/modules/gateway/gatewayGuardProtocol");
