@@ -14,7 +14,8 @@ const profiles = Object.freeze({
         transportRole: 'mkm_gateway_transport', agentRole: 'mkm_wireguard_agent',
         certificateRole: 'mkm_certificate_manager', renewalRole: 'mkm_certificate_renewal',
         renewalNamespaceHandle: '/run/mkm-renewal-netns',
-        maintenanceNamespaceHandle: '/run/mkm-maintenance-netns', maintenanceRole: 'mkm_maintenance'
+        maintenanceNamespaceHandle: '/run/mkm-maintenance-netns', maintenanceRole: 'mkm_maintenance', enrollmentRole: 'mkm_enrollment_worker',
+        enrollmentSocket: '/run/mkm-enrollment-probe.sock'
     }),
     primary: Object.freeze({
         name: 'primary', database: 'mikrotik_manager', dbPort: 5432,
@@ -28,7 +29,8 @@ const profiles = Object.freeze({
         renewalNamespaceHandle: '/run/mkm-primary-renewal-netns',
         caCertPath: '/etc/mikrotik-manager/primary/pki/ca.crt',
         caKeyPath: '/etc/mikrotik-manager/primary/pki/ca.key',
-        maintenanceNamespaceHandle: '/run/mkm-primary-maintenance-netns', maintenanceRole: 'mkm_primary_maintenance',
+        maintenanceNamespaceHandle: '/run/mkm-primary-maintenance-netns', maintenanceRole: 'mkm_primary_maintenance', enrollmentRole: 'mkm_primary_enrollment',
+        enrollmentSocket: '/run/mkm-primary-enrollment-probe.sock',
         maintenanceKeys: '/etc/mikrotik-manager/primary/maintenance/keys',
         maintenanceState: '/var/lib/mikrotik-manager/primary/renewal'
     })
