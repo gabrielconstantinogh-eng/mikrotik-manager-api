@@ -539,3 +539,28 @@ não o WinBox ou Electron real; ainda não demonstra integração entre
 desktop e VPS nem instalação systemd, autenticação RouterOS ou carga.
 Executar bash tests/gateway/run-runtime.sh no worktree sem .env.
 Nenhuma mudança no Nginx ativo, banco real, certificados ou firewall.
+
+### Homologação HTTPS/WSS e próxima validação física
+
+VPS, commit b22cead, execução do runner integrado: todos os nove
+marcadores esperados emitidos, incluindo GATEWAY_RUNTIME_WSS_NGINX_OK
+e GATEWAY_RUNTIME_LAB_OK; git diff --check sem saída. TLS e proxy
+Nginx reais no namespace descartável, rotas reais da API mínima,
+broker, PostgreSQL, guardião e WireGuard comprovados. Não houve
+alteração em serviços ativos. Units definitivas e integração
+Electron/RouterOS reais permanecem pendentes.
+
+Desktop: sete testes de túnel aprovados. npm audit --omit=dev
+reportou zero vulnerabilidades; 13 alertas no conjunto completo
+de dependências exigem revisão da cadeia de desenvolvimento/build.
+
+Próxima validação física: separar autorização do gateway da
+autenticação no RouterOS. Primeiro teste com login manual na UI
+do WinBox usando conta humana de teste, distinta de mkm-maintenance,
+sem senha em argv e sem recuperar credenciais legadas. A criação,
+grupo, restrição de origem e remoção dessa conta deverão ser revisadas
+no roteador de laboratório antes da execução. Não usar a chave de
+manutenção para autenticação humana. Credenciais individuais
+temporárias automatizadas, verificação de identidade do processo
+local e controle IPC seguem como pendências antes da promoção.
+O recibo de conexão do gateway não prova sucesso do login RouterOS.
