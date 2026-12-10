@@ -79,5 +79,38 @@ DO $$ DECLARE x jsonb; BEGIN
  OR public.mkm_gateway_issue(1,2,1,'winbox',decode(repeat('06',32),'hex')) IS NOT NULL THEN RAISE EXCEPTION 'decommission not enforced'; END IF;
  IF (SELECT count(*) FROM public.audit_logs WHERE action='gateway.ticket_claimed')<>3 THEN RAISE EXCEPTION 'audit missing'; END IF;
 END $$;
+-- The decommission request invalidates only unused tickets. Claimed
+-- sessions remain a barrier even after logout, expiry or a missing broker.
+DO $ BEGIN
+ IF EXISTS(SELECT 1 FROM public.gateway_sessions WHERE id=5 AND (ended_at IS NULL OR ticket_hash IS NOT NULL OR end_reason<>'revoked'))
+ OR NOT public.mkm_gateway_unclosed(1)
+ OR EXISTS(SELECT 1 FROM public.gateway_sessions WHERE id IN(3,4) AND ended_at IS NOT NULL)
+ THEN RAISE EXCEPTION 'incorrect cancellation or fence'; END IF;
+ IF public.mkm_decommission_step(1,NULL)<>'isolating' THEN RAISE EXCEPTION 'isolation request failed'; END IF;
+ UPDATE public.provisioning_wireguard_peers SET observed_state='absent',observed_at=clock_timestamp(),error_code=NULL WHERE reservation_id=1;
+ -- This fixture supplies synthetic kernel observations, not real kernel evidence.
+ IF public.mkm_decommission_step(1,clock_timestamp())<>'waiting' THEN RAISE EXCEPTION 'finalized with open session'; END IF;
+ IF (SELECT enabled FROM public.provisioning_address_pool WHERE address='10.10.0.4')
+ OR NOT EXISTS(SELECT 1 FROM public.equipments WHERE id=1)
+ THEN RAISE EXCEPTION 'premature release or deletion'; END IF;
+ BEGIN
+  UPDATE public.provisioning_lifecycle SET isolated_at=clock_timestamp(),released_at=clock_timestamp() WHERE reservation_id=1;
+  RAISE EXCEPTION 'direct lifecycle release bypassed fence';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ IF NOT public.mkm_gateway_end(3,'revoked') THEN RAISE EXCEPTION 'first close receipt missing'; END IF;
+ IF public.mkm_decommission_step(1,clock_timestamp())<>'waiting' THEN RAISE EXCEPTION 'second session ignored'; END IF;
+ IF NOT public.mkm_gateway_end(4,'revoked') OR public.mkm_gateway_unclosed(1) THEN RAISE EXCEPTION 'fence not drained'; END IF;
+ IF public.mkm_decommission_step(1,clock_timestamp())<>'archived' THEN RAISE EXCEPTION 'archive after close failed'; END IF;
+ IF (SELECT enabled FROM public.provisioning_address_pool WHERE address='10.10.0.4') THEN RAISE EXCEPTION 'archive released address'; END IF;
+ IF public.mkm_decommission_enqueue(1,1,'purge','EXCLUIR 1')<>'pending' THEN RAISE EXCEPTION 'purge enqueue failed'; END IF;
+ IF public.mkm_decommission_step(1,NULL)<>'isolating' THEN RAISE EXCEPTION 'purge isolation failed'; END IF;
+ IF public.mkm_decommission_step(1,clock_timestamp())<>'purged' THEN RAISE EXCEPTION 'purge after close failed'; END IF;
+ IF NOT (SELECT enabled FROM public.provisioning_address_pool WHERE address='10.10.0.4')
+ OR EXISTS(SELECT 1 FROM public.equipments WHERE id=1)
+ OR (SELECT count(*) FROM public.gateway_sessions WHERE reservation_id=1 AND claimed_at IS NOT NULL AND ended_at IS NOT NULL)<>3
+ THEN RAISE EXCEPTION 'purge or historical receipt failure'; END IF;
+ IF public.mkm_gateway_claim(1,2,decode(repeat('05',32),'hex')) IS NOT NULL THEN RAISE EXCEPTION 'old ticket revived'; END IF;
+END $;
 ROLLBACK;
 \echo GATEWAY_AUTHORIZATION_POSTGRES_OK
+\echo GATEWAY_LIFECYCLE_FENCE_OK
