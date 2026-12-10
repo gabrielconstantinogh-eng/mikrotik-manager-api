@@ -42,12 +42,6 @@ const equipmentProperties = {
     },
     favorite: {
         type: 'boolean'
-    },
-    password: {
-        anyOf: [
-            { type: 'string', maxLength: 256 },
-            { type: 'null' }
-        ]
     }
 };
 
@@ -72,6 +66,12 @@ const updateSchema = {
 async function equipmentRoutes(app) {
     const authenticated = {
         preHandler: [app.authenticate]
+    };
+
+    const rejectPassword = async (request, reply) => {
+        if (request.body && Object.hasOwn(request.body, 'password')) {
+            return reply.code(400).send({ error: 'Senha administrativa não permitida no cadastro.' });
+        }
     };
 
     // Listar equipamentos
@@ -102,6 +102,7 @@ async function equipmentRoutes(app) {
     // Cadastrar equipamento
     app.post('/equipments', {
         ...authenticated,
+        preValidation: rejectPassword,
         schema: createSchema
     }, async (request, reply) => {
         const equipment = await equipmentService.createEquipment(
@@ -118,6 +119,7 @@ async function equipmentRoutes(app) {
     // Atualizar equipamento
     app.put('/equipments/:id', {
         ...authenticated,
+        preValidation: rejectPassword,
         schema: {
             ...updateSchema,
             params: idSchema
@@ -163,27 +165,17 @@ async function equipmentRoutes(app) {
         }
 
         return reply.code(204).send();
-    }),
+    });
 
-        // Recuperar credenciais para conexão WinBox
-        app.get('/equipments/:id/credentials', {
-            ...authenticated,
-            schema: {
-                params: idSchema
-            }
-        }, async (request, reply) => {
-            const credentials = await equipmentService.getEquipmentCredentials(
-                request.params.id
-            );
-    
-            if (!credentials) {
-                return reply.code(404).send({
-                    error: 'Equipamento não encontrado.'
-                });
-            }
-    
-            return credentials;
+    // Retired endpoint: no lookup or decryption, even for older clients.
+    app.get('/equipments/:id/credentials', {
+        ...authenticated,
+        schema: { params: idSchema }
+    }, async (_request, reply) => {
+        return reply.header('Cache-Control','no-store').code(410).send({
+            error: 'Credenciais administrativas não são fornecidas pelo MKM.'
         });
+    });
 }
 
 module.exports = equipmentRoutes;

@@ -1,0 +1,14 @@
+[Unit]
+Description=MKM private administrative gateway kernel guard
+BindsTo=mikrotik-wireguard-hub.service
+After=mikrotik-wireguard-hub.service
+
+[Socket]
+ListenStream=/run/mkm-gateway-guard.sock
+SocketUser=root
+SocketGroup=mkm_gateway_transport
+SocketMode=0660
+Accept=yes
+MaxConnections=16
+Backlog=32
+RemoveOnStop=yes

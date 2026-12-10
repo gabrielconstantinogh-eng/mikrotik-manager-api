@@ -1,0 +1,38 @@
+[Unit]
+Description=MKM restricted WireGuard identity inspection
+BindsTo=mikrotik-wireguard-hub.service
+After=mikrotik-wireguard-hub.service
+
+[Service]
+Type=exec
+User=mkm_gateway_guard
+Group=mkm_gateway_guard
+WorkingDirectory=/opt/mkm-gateway-runtime
+EnvironmentFile=/etc/mikrotik-manager/gateway/guard.env
+ExecStart=/usr/bin/node /opt/mkm-gateway-runtime/scripts/administrative-gateway-guard.js
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NetworkNamespacePath=/run/netns/mkm-vpn
+BindReadOnlyPaths=/run/netns/mkm-vpn:/run/mkm-gateway-netns
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictNamespaces=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+InaccessiblePaths=-/run/postgresql -/etc/mikrotik-manager/maintenance
+LockPersonality=yes
+MemoryMax=96M
+TasksMax=8
+RuntimeMaxSec=6s
+TimeoutStartSec=5s
+UMask=0077
+UnsetEnvironment=PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGPASSWORD PGPASSFILE PGSERVICE PGSERVICEFILE PGSSLMODE NODE_OPTIONS NODE_PATH DB_PASSWORD EQUIPMENT_ENCRYPTION_KEY JWT_SECRET SSH_AUTH_SOCK
