@@ -2,13 +2,14 @@ const {createConnection}=require('node:net');
 const {lstatSync}=require('node:fs');
 const SOCKET='/run/mkm-enrollment-probe.sock';
 const MAX=8192;
-function requestShape(value){
+const {deploymentProfile,profileAddress}=require('../../config/deploymentProfile');
+function requestShape(value,profile='lab'){
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('PROBE_INPUT');
  const {op,id,host,pin}=value;
  if(typeof id!=='string'||! /^[1-9]\d{0,18}$/.test(id)||BigInt(id)>9223372036854775807n)throw Error('PROBE_INPUT');
  const fields=op==='derive'?['op','id']:op==='scan'?['op','id','host']:op==='probe'?['op','id','host','pin']:[];
  if(!fields.length||Object.keys(value).length!==fields.length||fields.some(k=>!Object.hasOwn(value,k)))throw Error('PROBE_INPUT');
- if(op!=='derive'&&(typeof host!=='string'||! /^10\.10\.0\.(?:[4-9]|[1-9]\d|1\d\d|2[0-4]\d|25[0-4])$/.test(host)))throw Error('PROBE_INPUT');
+ if(op!=='derive'){try{profileAddress(profile,host);}catch{throw Error('PROBE_INPUT');}}
  if(op==='probe'&&(typeof pin!=='string'||! /^SHA256:[A-Za-z0-9+/]{43}$/.test(pin)))throw Error('PROBE_INPUT');
  return value;
 }
@@ -26,8 +27,8 @@ function readFrame(stream,max=MAX){
   stream.on('data',onData);stream.once('end',onEnd);stream.once('error',onError);
  });
 }
-async function callProbe(input,{socketPath=SOCKET,timeout=18000}={}){
- requestShape(input);
+async function callProbe(input,{profile='lab',socketPath=deploymentProfile(profile).enrollmentSocket,timeout=18000}={}){
+ requestShape(input,profile);
  const st=lstatSync(socketPath);if(!st.isSocket()||st.uid!==0||(st.mode&0o777)!==0o600)throw Error('PROBE_SOCKET');
  const socket=createConnection(socketPath);
  // Keep an error handler until destroy, even if a response has already arrived.
