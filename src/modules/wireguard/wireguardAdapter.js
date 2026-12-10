@@ -3,15 +3,14 @@ const { promisify } = require('node:util');
 const { isIP } = require('node:net');
 const { validatePublicKey } = require('../provisioning/provisioningValidation');
 const execute = promisify(execFile);
+const { deploymentProfile, profileAddress } = require('../../config/deploymentProfile');
 
 class AgentError extends Error {
     constructor(code) { super(code); this.code = code; }
 }
-function address(value) {
-    if (typeof value !== 'string' || !/^10\.10\.0\.(?:[4-9]|[1-9]\d|1\d\d|2[0-4]\d|25[0-4])$/.test(value)) {
-        throw new AgentError('INVALID_ADDRESS');
-    }
-    return value;
+function address(value, profile = 'lab') {
+    try { return profileAddress(profile, value); }
+    catch { throw new AgentError('INVALID_ADDRESS'); }
 }
 function key(value) {
     try { return validatePublicKey(value); }
@@ -65,16 +64,19 @@ async function runWg(args) {
         throw new AgentError('WG_COMMAND_FAILED');
     }
 }
-function createWireguardAdapter({ name, hubPublicKey, run = runWg }) {
+function createWireguardAdapter({ name, hubPublicKey, run = runWg, profile }) {
     const iface = interfaceName(name);
     const expected = key(hubPublicKey);
+    const selected = deploymentProfile(profile ?? 'lab');
+    if (profile !== undefined && iface !== selected.hub) throw new AgentError('INVALID_INTERFACE');
+    const validateAddress = host => address(host, selected.name);
     async function inspect() {
         const actual = (await run(['show', iface, 'public-key'])).trim();
         if (actual !== expected) throw new AgentError('HUB_IDENTITY_MISMATCH');
         return parsePeers(await run(['show', iface, 'allowed-ips']));
     }
     async function add(peer, host, check = () => {}) {
-        key(peer); address(host);
+        key(peer); validateAddress(host);
         if (peer === expected) throw new AgentError('HUB_KEY_CONFLICT');
         const current = await inspect();
         if (current.has(peer) || [...current.values()].some(ips => ips.some(ip => overlaps(ip, host)))) {
@@ -84,7 +86,7 @@ function createWireguardAdapter({ name, hubPublicKey, run = runWg }) {
         await run(['set', iface, 'peer', peer, 'allowed-ips', host + '/32']);
     }
     async function remove(peer, host, check = () => {}) {
-        key(peer); address(host);
+        key(peer); validateAddress(host);
         if (peer === expected) throw new AgentError('HUB_KEY_CONFLICT');
         const current = await inspect();
         if (!current.has(peer)) return;
@@ -93,6 +95,6 @@ function createWireguardAdapter({ name, hubPublicKey, run = runWg }) {
         check();
         await run(['set', iface, 'peer', peer, 'remove']);
     }
-    return { inspect, add, remove, hubPublicKey: expected };
+    return { inspect, add, remove, hubPublicKey: expected, validateAddress };
 }
 module.exports = { AgentError, address, key, interfaceName, overlaps, parsePeers, createWireguardAdapter };
