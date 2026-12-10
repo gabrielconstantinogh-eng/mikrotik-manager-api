@@ -120,3 +120,37 @@ test('route caps ticket issuance and does not call DB after rate limit', async t
     assert.equal((await ask(good, token('9', '10'))).statusCode, 201);
     assert.equal(calls, 11);
 });
+
+test('SSH ticket returns only the verified public fingerprint in addition to the usual receipt', async t => {
+    const pin = 'SHA256:' + 'A'.repeat(43);
+    const calls = [];
+    const { ask } = await fixture(t, async (...args) => {
+        calls.push(args);
+        return { rowCount: 1, rows: [{ receipt: { ...receipt, sshFingerprint: pin,
+            privateKey: 'discard', username: 'discard', port: 22 } }] };
+    });
+    const res = await ask({equipmentId:'3', protocol:'ssh'});
+    assert.equal(res.statusCode, 201);
+    assert.equal(res.headers['cache-control'], 'no-store');
+    const body = res.json();
+    assert.deepEqual(Object.keys(body).sort(), ['expiresAt','id','sshFingerprint','ticket']);
+    assert.equal(body.sshFingerprint,pin);
+    assert.deepEqual(calls[0][1], ['1','2','3','ssh',hashGatewayTicket(body.ticket)]);
+    const winbox = await ask(good);
+    assert.equal(winbox.statusCode,201);
+    assert.deepEqual(Object.keys(winbox.json()).sort(), ['expiresAt','id','ticket']);
+});
+
+test('SSH ticket fails closed when the public fingerprint is absent or malformed', async t => {
+    const pins = [undefined,null,'SHA256:'+'A'.repeat(42)+'B','SHA256:'+'A'.repeat(43)+'=','unknown'];
+    let n = 0;
+    const { ask } = await fixture(t, async () => ({
+        rowCount:1,rows:[{receipt:{...receipt,sshFingerprint:pins[n++]}}]
+    }));
+    for(const _ of pins) {
+        const res = await ask({equipmentId:'3',protocol:'ssh'});
+        assert.equal(res.statusCode,503);
+        assert.deepEqual(res.json(),{error:'GATEWAY_UNAVAILABLE'});
+    }
+    assert.equal(n,pins.length);
+});
