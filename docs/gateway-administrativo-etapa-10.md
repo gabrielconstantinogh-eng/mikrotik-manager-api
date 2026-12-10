@@ -1278,3 +1278,20 @@ serviço ou produção. Teste ainda não executado na VPS. A prova
 cobre revogação central por operador, não todos os gatilhos nem
 a proteção contra disputa local de porta; logout, teste negativo
 do host SSH e demais cenários permanecem no plano 10.6.
+
+### Homologação física 10.6A — revogação central
+
+10/12/2026, VPS commit 2e829cf. Todos os sete marcadores
+do procedimento físico passaram. Sessões 11 (WinBox) e 12 (SSH),
+operador 1, equipamento 3/reserva 4: revogadas às 19:07:00 UTC,
+recibos de encerramento com reason=revoked após 1,059 s e
+1,377 s respectivamente (média 1,218 s). Auditoria e ausência
+dos sockets do broker confirmadas pelo script. Operador confirmou
+fechamento das conexões e recusa de novas aberturas enquanto
+desabilitado; novas sessões possíveis após RESTAURAR.
+Autorização restaurada, monitoramento online e PIDs preservados.
+Tempos medem revogação persistida até recibo de fechamento,
+não SLA nem latência máxima garantida. Sem alteração RouterOS.
+A prova cobre revogação por desabilitação do operador no banco;
+logout, troca de identidade autenticada no desktop e prova
+negativa de handshake SSH com pin divergente ainda requerem revisão.
