@@ -40,10 +40,17 @@ test "$(scalar "SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL")
 test ! -e "$runtime" && test ! -L "$runtime"
 test ! -e "$config" && test ! -L "$config"
 for unit in "${units[@]}"; do
-    test "$(systemctl show "$unit" -p LoadState --value)" = not-found
+    # Templates have no instance, so systemctl show may refuse their name.
+    if systemctl cat "$unit" >/dev/null 2>&1; then
+        echo "Unexpected existing systemd unit: $unit" >&2
+        exit 1
+    fi
     test ! -e "/etc/systemd/system/$unit" && test ! -L "/etc/systemd/system/$unit"
 done
-test ! -e /run/mkm-gateway-broker.sock && test ! -e /run/mkm-gateway-guard.sock
+test ! -e /run/mkm-gateway-broker.sock && test ! -L /run/mkm-gateway-broker.sock
+test ! -e /run/mkm-gateway-guard.sock && test ! -L /run/mkm-gateway-guard.sock
+test ! -e /etc/systemd/system/mikrotik-gateway-broker.service.d
+test ! -L /etc/systemd/system/mikrotik-gateway-broker.service.d
 for name in mkm_gateway_transport mkm_gateway_guard mkm_gateway_frontend; do
     if getent group "$name" >/dev/null || getent passwd "$name" >/dev/null; then
         echo "Unexpected existing Linux identity: $name" >&2
