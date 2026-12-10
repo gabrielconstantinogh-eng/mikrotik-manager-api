@@ -31,6 +31,8 @@ async function main() {
     try {
         const ready = await pool.query("SELECT current_user='mkm_gateway_transport' AND to_regprocedure('public.mkm_gateway_unclosed(bigint)') IS NOT NULL AND has_function_privilege(current_user,'public.mkm_gateway_claim(bigint,bigint,bytea)','EXECUTE') AND has_function_privilege(current_user,'public.mkm_gateway_live(bigint)','EXECUTE') AND has_function_privilege(current_user,'public.mkm_gateway_end(bigint,text)','EXECUTE') AND NOT has_function_privilege(current_user,'public.mkm_gateway_issue(bigint,bigint,bigint,text,bytea)','EXECUTE') AND NOT has_table_privilege(current_user,'public.gateway_sessions','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AND NOT has_table_privilege(current_user,'public.gateway_operators','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS allowed");
         if (ready.rows[0]?.allowed !== true) throw Error('BROKER_DB_ROLE');
+        const startup = await pool.query('SELECT public.mkm_gateway_start_allowed() AS allowed');
+        if (startup.rows[0]?.allowed !== true) throw Error('BROKER_ORPHAN_FENCE');
         const network = createRuntimeNetwork({guard:createGuardClient()});
         broker = createGatewayBroker({
             repository:createTransportRepository(pool), ...network,
