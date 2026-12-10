@@ -63,11 +63,11 @@ done
 if [[ "$ready" != 1 ]]; then docker logs "$cid" >&2; exit 1; fi
 count=0
 for migration in migrations/[0-9][0-9][0-9]_*.sql; do
-    [[ "$(basename "$migration")" > '033_zzzz' ]] && continue
+    [[ "$(basename "$migration")" > '034_zzzz' ]] && continue
     docker exec -u postgres -i "$cid" psql -X -v ON_ERROR_STOP=1 -U postgres -d mkm_gateway_test < "$migration" >/dev/null
     count=$((count+1))
 done
-test "$count" = 32
+test "$count" = 34
 echo GATEWAY_RUNTIME_MIGRATIONS_OK
 timeout --kill-after=10s 150s unshare --mount --net --propagation private -- \
     python3 -I tests/gateway/runtime-lab.py "$lab"
