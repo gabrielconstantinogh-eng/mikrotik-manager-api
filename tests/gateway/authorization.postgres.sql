@@ -81,8 +81,15 @@ DO $$ DECLARE x jsonb; BEGIN
 END $$;
 -- The decommission request invalidates only unused tickets. Claimed
 -- sessions remain a barrier even after logout, expiry or a missing broker.
-DO $ BEGIN
- IF EXISTS(SELECT 1 FROM public.gateway_sessions WHERE id=5 AND (ended_at IS NULL OR ticket_hash IS NOT NULL OR end_reason<>'revoked'))
+DO $gateway_fence$ BEGIN
+ -- Move the claimed session's original timestamps together, preserving
+ -- duration constraints, to prove that expiry alone cannot clear the fence.
+ UPDATE public.gateway_sessions SET issued_at=issued_at-interval '9 hours',
+  ticket_expires_at=ticket_expires_at-interval '9 hours',
+  claimed_at=claimed_at-interval '9 hours',deadline_at=deadline_at-interval '9 hours' WHERE id=3;
+ IF NOT FOUND THEN RAISE EXCEPTION 'missing claimed fixture'; END IF;
+ IF public.mkm_gateway_live(3) THEN RAISE EXCEPTION 'expired session remains live'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.gateway_sessions WHERE id=5 AND ended_at IS NOT NULL AND ticket_hash IS NULL AND end_reason='revoked')
  OR NOT public.mkm_gateway_unclosed(1)
  OR EXISTS(SELECT 1 FROM public.gateway_sessions WHERE id IN(3,4) AND ended_at IS NOT NULL)
  THEN RAISE EXCEPTION 'incorrect cancellation or fence'; END IF;
@@ -111,7 +118,7 @@ DO $ BEGIN
  OR (SELECT count(*) FROM public.gateway_sessions WHERE reservation_id=1 AND claimed_at IS NOT NULL AND ended_at IS NOT NULL)<>3
  THEN RAISE EXCEPTION 'purge or historical receipt failure'; END IF;
  IF public.mkm_gateway_claim(1,2,decode(repeat('05',32),'hex')) IS NOT NULL THEN RAISE EXCEPTION 'old ticket revived'; END IF;
-END $;
+END $gateway_fence$;
 ROLLBACK;
 \echo GATEWAY_AUTHORIZATION_POSTGRES_OK
 \echo GATEWAY_LIFECYCLE_FENCE_OK
