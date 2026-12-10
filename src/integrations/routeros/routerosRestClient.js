@@ -6,14 +6,17 @@ const path = require('node:path');
 const { normalizeFingerprints, verifyManagedCertificate } = require('./certificatePolicy');
 const { connectMonitorTunnel, destination, REST_PORT } = require('./monitorTunnel');
 
+const {deploymentProfile,profileAddress}=require('../../config/deploymentProfile');
+
 const CA_PATH =
     '/etc/mikrotik-manager/trust/routeros-ca.crt.pem';
 
 const MANAGED_CA_PATH = '/etc/mikrotik-manager/trust/mkm-provisioning-ca.crt.pem';
 
-function loadManagedCA() {
+function loadManagedCA(profile) {
     // Only deployment configuration, never HTTP input or equipment data.
-    const file = process.env.MKM_MANAGED_CA_PATH ?? MANAGED_CA_PATH;
+    const file = process.env.MKM_MANAGED_CA_PATH ?? (profile==='primary'?deploymentProfile(profile).caCertPath:MANAGED_CA_PATH);
+    if(profile==='primary'&&file!==deploymentProfile(profile).caCertPath)throw new RouterOSRestError('CA de outro ambiente.', 'MANAGED_CA_CONFIG');
     if (!path.isAbsolute(file) || path.normalize(file) !== file ||
         !/^\/[A-Za-z0-9_./-]+$/.test(file) || file === '/') {
         throw new RouterOSRestError('Caminho da CA gerenciada inválido.', 'MANAGED_CA_CONFIG');
@@ -90,9 +93,14 @@ class RouterOSRestClient {
         transport = 'legacy',
         equipmentId,
         getCertificateFingerprints,
-        activation = false
+        activation = false,
+        profile = process.env.MKM_DEPLOYMENT_PROFILE ?? 'lab'
     }, { ca } = {}) {
-        if (
+        deploymentProfile(profile);
+        this.profile=profile;
+        if (transport==='isolated') {
+            try{profileAddress(profile,host);}catch{throw new RouterOSRestError('Endereço WireGuard inválido.', 'INVALID_HOST');}
+        } else if (
             !net.isIPv4(host) ||
             !host.startsWith('10.10.0.') ||
             Number(host.split('.')[3]) < 2 ||
@@ -141,7 +149,7 @@ class RouterOSRestClient {
         this.activation = activation;
         if (transport === 'isolated') {
             try {
-                destination(equipmentId, host);
+                destination(equipmentId, host,profile);
                 if (port !== REST_PORT) throw new Error('port');
             } catch {
                 throw new RouterOSRestError('Destino isolado inválido.', 'MONITOR_TRANSPORT_CONFIG');
@@ -150,7 +158,7 @@ class RouterOSRestClient {
             this.getCertificateFingerprints = getCertificateFingerprints;
         }
 
-        this.ca = ca ?? (transport === 'isolated' ? loadManagedCA() : fs.readFileSync(CA_PATH));
+        this.ca = ca ?? (transport === 'isolated' ? loadManagedCA(profile) : fs.readFileSync(CA_PATH));
     }
 
     async request(endpoint, body = null) {
@@ -181,7 +189,7 @@ class RouterOSRestClient {
                 catch { throw new RouterOSRestError('Política de certificado indisponível.', 'MONITOR_TRANSPORT_POLICY_UNAVAILABLE'); }
                 const allowed = normalizeFingerprints(fingerprints);
                 tunnel = await connectMonitorTunnel({
-                    id: this.equipmentId, host: this.host, activation: this.activation,
+                    id: this.equipmentId, host: this.host, activation: this.activation, profile:this.profile,
                     path: process.env.MKM_MONITOR_TRANSPORT_SOCKET
                 });
                 agent = new https.Agent({ keepAlive: false, maxCachedSessions: 0 });
