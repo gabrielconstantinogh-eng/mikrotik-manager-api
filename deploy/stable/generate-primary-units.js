@@ -12,9 +12,11 @@ const entries=[
  ['certificates','certificate-bootstrap'],['certificates','certificate-renewal-plan'],['certificates','certificate-renewal-sign'],
  ['gateway','gateway-broker'],['gateway','gateway-guard'],
  ['maintenance','maintenance-enrollment'],['maintenance','maintenance-enrollment-probe'],
- ['maintenance','maintenance-batch'],['maintenance','renewal-verify-batch']
+ ['maintenance','maintenance-batch'],['maintenance','renewal-verify-batch'],['lifecycle','decommission']
 ];
 const replacements={
+ 'mkm_decommission_worker':'mkm_primary_decommission','mkm-decommission-netns':'mkm-primary-decommission-netns',
+ '/opt/mikrotik-manager/lifecycle-runtime':'/opt/mkm-primary-runtime',
  'mkm_wireguard_agent':'mkm_primary_wg_agent','mkm_monitor_transport':'mkm_primary_monitor_transport',
  'mkm_bootstrap_proof':'mkm_primary_proof','mkm_certificate_manager':'mkm_primary_cert_manager',
  'mkm_certificate_renewal':'mkm_primary_cert_renewal','mkm_gateway_transport':'mkm_primary_transport',
@@ -34,6 +36,7 @@ const replacements={
  'mikrotik-wireguard-hub.service':'mkm-primary-hub.service'
 };
 const envFiles={
+ 'lifecycle/decommission.env':'decommission.env',
  'wireguard/agent.env':'agent.env','wireguard/monitor-transport.env':'monitor-transport.env',
  'wireguard/bootstrap-proof.env':'bootstrap-proof.env',
  'certificates/certificate-renewal-listener.env':'certificate-renewal-listener.env',
@@ -59,6 +62,8 @@ for(const [dir,name] of entries){
    c=c.replace('[Service]','[Service]\nEnvironment=MKM_DEPLOYMENT_PROFILE=primary');
    if(name==='monitor-transport')c=c.replace('Group=mikrotik-api','Group=mkm_primary_monitor_frontend');
    if(name==='renewal-verify-batch')c=c.replace('SupplementaryGroups=mikrotik-api','SupplementaryGroups=mkm_primary_monitor_frontend');
+   if(name==='gateway-broker'||name==='gateway-guard')c=c.replace('InaccessiblePaths=-/etc/mikrotik-manager/maintenance','InaccessiblePaths=-/etc/mikrotik-manager/primary/maintenance');
+   if(name==='gateway-guard')c=c.replace('-/etc/mikrotik-manager/maintenance','-/etc/mikrotik-manager/primary/maintenance');
    if(name==='bootstrap-proof'||name==='monitor-transport')c=c.replace('NetworkNamespacePath=/run/netns/mkm-primary-vpn','NetworkNamespacePath=/run/netns/mkm-primary-vpn\nBindReadOnlyPaths=/run/netns/mkm-primary-vpn');
    if(name==='maintenance-batch')c=c.replace('StateDirectory=mkm-maintenance-renewal','StateDirectory=mikrotik-manager/primary/renewal');
    if(name==='renewal-verify-batch')c=c.replace('StateDirectory=mkm-renewal-verify-batch','StateDirectory=mikrotik-manager/primary/verify');
@@ -68,7 +73,7 @@ for(const [dir,name] of entries){
   units.push(dest);
  }
 }
-fs.copyFileSync(path.join(__dirname,'mkm-primary-hub.service'),path.join(out,'mkm-primary-hub.service'));
+fs.writeFileSync(path.join(out,'mkm-primary-hub.service'),fs.readFileSync(path.join(__dirname,'mkm-primary-hub.service'),'utf8').replace('[Unit]','[Unit]\nPartOf=mkm-primary-runtime.target'),{mode:0o644});
 const wants=units.filter(n=>n.endsWith('.timer')||n.endsWith('.socket')||['mkm-primary-monitor-transport.service','mkm-primary-bootstrap-proof.service','mkm-primary-certificate-renewal-listener.service'].includes(n));
 fs.writeFileSync(path.join(out,'mkm-primary-runtime.target'),'[Unit]\nDescription=MKM primary runtime (enable only after integrated validation)\nRequires=mkm-primary-hub.service\nAfter=mkm-primary-hub.service\nWants='+wants.join(' ')+'\n\n[Install]\nWantedBy=multi-user.target\n',{mode:0o644});
 console.log('Generated '+(units.length+2)+' primary units; none installed.');
