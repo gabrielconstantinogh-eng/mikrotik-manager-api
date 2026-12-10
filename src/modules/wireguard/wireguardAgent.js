@@ -10,7 +10,7 @@ async function reconcilePeer(row, repo, wg, check = () => {}) {
     const desired = row.desired_state;
     if (!['present','absent'].includes(desired)) throw new AgentError('INVALID_DESIRED_STATE');
     try {
-        const host = address(row.address);
+        const host = (wg.validateAddress ?? address)(row.address);
         const peer = key(row.public_key);
         if (peer === wg.hubPublicKey) throw new AgentError('HUB_KEY_CONFLICT');
         check();
