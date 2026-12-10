@@ -417,3 +417,44 @@ instaladas, de cgroup/BPF, WSS, autenticação RouterOS, WinBox real ou
 SSH host-key. As unidades definitivas ainda precisam de homologação
 efetiva em implantação isolada; manter flags desligadas e não promover
 para produção. Resultado integrado ainda pendente de execução na VPS.
+
+### Fechamento da Etapa 10.2 — laboratório
+
+VPS, worktree isolado, commit cc030db: todos os oito marcadores
+GATEWAY_RUNTIME_* esperados foram emitidos, incluindo GATEWAY_RUNTIME_LAB_OK;
+git diff --check sem saída. Homologados os executáveis reais, PostgreSQL
+com peer auth, ACLs e capabilities reais, TCP binário sobre WireGuard,
+resgate concorrente, revogação persistente, SIGKILL/recuperação, purge e
+desligamento. Etapa 10.2 encerrada no escopo de desenvolvimento/laboratório.
+Units systemd efetivas, filtros cgroup/BPF, credenciais administrativas,
+frontend externo, hardware RouterOS e promoção continuam pendentes.
+Nenhuma instalação no ambiente ativo autorizada.
+
+## Etapa 10.3 — WinBox: fronteira do frontend
+
+Preservar o WinBox nativo e o caminho direto exclusivamente para legado;
+equipamentos provisionados devem usar túnel local temporário no Electron,
+frontend autenticado HTTPS/WSS e socket Unix do broker. Não devolver
+credenciais de manutenção ou reativar o endpoint de credenciais legadas
+para equipamentos gerenciados. Credencial administrativa RouterOS será
+tratada separadamente; a porta local não equivale a autenticação RouterOS.
+
+gatewayFrontend.js implementa a abertura do canal interno para o futuro
+frontend confiável. Recebe sub/sid exclusivamente do contexto de autenticação
+verificado e ticket canônico; não aceita endereço/porta de destino externo.
+Exige socket root-owned 0660 e grupo efetivo/suplementar autorizado. Aguarda
+OK newline do broker com timeout de 12 s; preserva bytes binários recebidos
+junto ao ACK; nega erro, desconexão ou cancelamento sem repetir resgate.
+O chamador assume o socket pausado após sucesso e deve destruí-lo ao
+fechar a conexão externa. O módulo não autentica JWT por si só e não deve
+ser exposto diretamente. Não existe endpoint externo nem alteração no
+desktop neste incremento; nenhum serviço ou flag habilitado.
+
+Cinco novos testes em Unix sockets temporários e metadados simulados;
+suite esperada 45 aprovados e um opt-in ignorado. Próximo: frontend
+WebSocket autenticado, com biblioteca mantida e lockfile revisado,
+limites de frames/backpressure, cancelamento e shutdown bidirecionais,
+Nginx em lab; túnel Electron em loopback e autenticação WinBox distinta
+das credenciais de manutenção. O canal de dados comum pode transportar
+WinBox e SSH de acordo com o protocolo vinculado ao ticket no banco;
+não inferir protocolo a partir de endereço solicitado pelo cliente.
