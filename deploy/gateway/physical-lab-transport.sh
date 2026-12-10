@@ -28,7 +28,9 @@ done
 exec 9>/run/lock/mkm-physical-gateway-db.lock
 flock -n 9
 umask 077
-runtime=/opt/mikrotik-manager/gateway-runtime
+runtime=/opt/mkm-gateway-runtime
+previous_runtime=/opt/mikrotik-manager/gateway-runtime
+artifact_runtime="$runtime"
 config=/etc/mikrotik-manager/gateway
 hba=/etc/postgresql/16/mkm_lab/pg_hba.conf
 units=(mikrotik-gateway-guard.socket mikrotik-gateway-guard@.service mikrotik-gateway-broker.socket mikrotik-gateway-broker.service)
@@ -53,6 +55,7 @@ test "$(ip netns exec mkm-vpn wg show interfaces)" = mkm-hub
 test "$(scalar "SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL")" = 0
 if [ "$resume" = 0 ]; then
 test ! -e "$runtime" && test ! -L "$runtime"
+test ! -e "$previous_runtime" && test ! -L "$previous_runtime"
 test ! -e "$config" && test ! -L "$config"
 for unit in "${units[@]}"; do
     # Templates have no instance, so systemctl show may refuse their name.
@@ -89,17 +92,27 @@ else
     done
     getent group mkm_gateway_frontend >/dev/null
     test -z "$(getent group mkm_gateway_frontend | cut -d: -f4)"
-    test ! -L "$runtime" && test -d "$runtime"
+    # Accept either the previous root-owned location or the new one,
+    # never both. A retry after relocation can verify the new location.
+    if [ -e "$previous_runtime" ] || [ -L "$previous_runtime" ]; then
+        test ! -e "$runtime" && test ! -L "$runtime"
+        artifact_runtime="$previous_runtime"
+    fi
+    test ! -L "$artifact_runtime" && test -d "$artifact_runtime"
     test ! -L "$config" && test -d "$config"
     test "$(stat -c '%U:%G:%a' "$config")" = root:root:700
-    test -z "$(find "$runtime" -xdev \( ! -user root -o ! -group root -o \( ! -type l -a -perm /022 \) \) -print -quit)"
+    test -z "$(find "$artifact_runtime" -xdev \( ! -user root -o ! -group root -o \( ! -type l -a -perm /022 \) \) -print -quit)"
     for path in src scripts node_modules package.json package-lock.json; do
-        diff -qr -- "$path" "$runtime/$path" >/dev/null
+        diff -qr -- "$path" "$artifact_runtime/$path" >/dev/null
     done
     for unit in "${units[@]}"; do
         dest="/etc/systemd/system/$unit"
         test ! -L "$dest" && test "$(stat -c '%U:%G:%a' "$dest")" = root:root:644
-        cmp -s -- "deploy/gateway/$unit" "$dest"
+        if ! cmp -s -- "deploy/gateway/$unit" "$dest"; then
+            # Only the exact previously reviewed unit with the old path
+            # is accepted. Never overwrite unrelated local modifications.
+            cmp -s -- "$dest" <(sed "s|$runtime|$previous_runtime|g" "deploy/gateway/$unit")
+        fi
     done
     dropin=/etc/systemd/system/mikrotik-gateway-broker.service.d/90-physical-lab.conf
     test ! -L "$dropin" && test "$(stat -c '%U:%G:%a' "$dropin")" = root:root:644
@@ -176,14 +189,29 @@ test ! -e "$dropin" && test ! -L "$dropin"
 install -d -m 0755 "$dropin"
 printf '%s\n' '[Service]' 'IPAddressAllow=' 'IPAddressAllow=10.10.0.4/32' > "$dropin/90-physical-lab.conf"
 chmod 0644 "$dropin/90-physical-lab.conf"
+else
+    if [ "$artifact_runtime" = "$previous_runtime" ]; then
+        # Verified tree, stopped units, original HBA, NOLOGIN. No
+        # chmod or ACL change to the private production directory.
+        mv -T -- "$previous_runtime" "$runtime"
+        echo GATEWAY_LAB_RUNTIME_RELOCATED
+    fi
+    for unit in "${units[@]}"; do
+        dest="/etc/systemd/system/$unit"
+        if ! cmp -s -- "deploy/gateway/$unit" "$dest"; then
+            install -m 0644 -o root -g root "deploy/gateway/$unit" "$dest"
+        fi
+    done
 fi
 # Check traversal/readability with both service identities before changing HBA.
 for name in mkm_gateway_transport mkm_gateway_guard; do
     if ! (cd / && runuser -u "$name" -- test -r "$runtime/package.json"); then
         echo "GATEWAY_RUNTIME_NOT_READABLE: $name ($runtime)" >&2
+        namei -l "$runtime/package.json" >&2 || true
         exit 1
     fi
 done
+echo GATEWAY_LAB_RUNTIME_ACCESS_OK
 systemd-analyze verify /etc/systemd/system/mikrotik-gateway-broker.service /etc/systemd/system/mikrotik-gateway-broker.socket /etc/systemd/system/mikrotik-gateway-guard.socket /etc/systemd/system/mikrotik-gateway-guard@.service
 # Exact cluster, exact DB/role, local peer only. Prepend before fallback reject.
 tmp="$(mktemp "$hba.gateway.XXXXXX")"
