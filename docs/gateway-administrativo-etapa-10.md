@@ -753,3 +753,48 @@ serão etapa seguinte, após revisar o caminho HBA efetivo e ID
 de usuário escolhido pelo operador. Não autorizar todos os usuários.
 Scripts ainda não executados no ambiente ativo; somente migrations
 individuais homologadas no laboratório descartável anteriormente.
+
+### Resultado da fase 1 e implantação física — fase 2 (transporte)
+
+VPS, commit 5e0c4f8: GATEWAY_LAB_DB_BACKUP_OK,
+GATEWAY_LAB_MIGRATIONS_030_032_OK, GATEWAY_LAB_SCOPE_GRANTS_OK,
+GATEWAY_LAB_DB_STAGE_OK. Backup /root/mkm-gateway-lab-backup.B8Uaz9.
+Cluster PostgreSQL 16/mkm_lab, HBA /etc/postgresql/16/mkm_lab/pg_hba.conf,
+config /etc/postgresql/16/mkm_lab/postgresql.conf, usuário ativo ID 1.
+Operadores ainda vazios; nenhuma autorização implícita.
+
+deploy/gateway/physical-lab-transport.sh LAB-FINAL-3-4 instala
+somente transporte. Recusa conflito de arquivos, units, sockets
+e identidades Linux, role inesperada, migrations incorretas,
+escopo ausente, sessão ou operador preexistente, hub/API lab inativos.
+Copia somente código/deps do worktree sem .env, root-owned e não
+gravável por grupos/terceiros, para /opt/mikrotik-manager/gateway-runtime.
+Cria usuários Linux mkm_gateway_transport e mkm_gateway_guard sem
+home/shell, grupo mkm_gateway_frontend, sem adicionar permanentemente
+o usuário da API ao grupo. Configs root-only em
+/etc/mikrotik-manager/gateway, apenas chave PÚBLICA do hub obtida
+do namespace existente, banco/porta/flags. Não copia segredos do lab.
+
+Faz backup do HBA específico do cluster, acrescenta exclusivamente
+local mkm_routeros_lab mkm_gateway_transport peer, valida regras
+e solicita reload desse cluster via pg_reload_conf(), sem restart.
+Habilita LOGIN apenas para a role de transporte existente e verifica
+peer auth real. Instala as quatro units versionadas, restringe a
+allowlist IP do broker a 10.10.0.4/32 via drop-in de laboratório,
+verifica sintaxe, daemon-reload e inicia sockets, sem enable no boot.
+Guardião com CAP_NET_ADMIN restrita, broker sem capabilities.
+Verifica metadados dos sockets, guard real com peer correto e
+negação para chave do hub, ativa broker com handshake inválido
+sob UID da API e grupo frontend temporário (sem ticket).
+Confirma processo/namespace/NoNewPrivs/capabilities e ausência
+de sessões/operadores, saúde da API lab. Esse teste não abre
+sessão WinBox real, não prova comportamento cgroup/BPF em carga,
+não é instalação da API atualizada. A negação intencional do guard
+pode aparecer como instância systemd com exit 1, esperado.
+Em falha, tenta parar units/sockets, voltar role NOLOGIN e restaurar
+HBA a partir do backup, mantendo arquivos/contas novos inativos
+para diagnóstico. Não repetir cegamente; rollback é best effort,
+não desfaz migrations da fase 1. Nenhuma alteração na API principal,
+Nginx, RouterOS, flags da API ou autorização do operador.
+A próxima fase atualizará exclusivamente mkm-lab-api e autorizará
+explicitamente o ID de operador confirmado após revisar o serviço.
