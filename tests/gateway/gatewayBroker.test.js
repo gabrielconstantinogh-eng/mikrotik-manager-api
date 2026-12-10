@@ -52,7 +52,12 @@ async function fixture(t, options = {}) {
     };
     const broker = createGatewayBroker({
         repository, verifyPeer: async () => peer,
-        dial: dest => { dials.push(dest); return net.connect(echoPath); },
+        dial: dest => {
+            dials.push(dest);
+            const socket = net.connect(echoPath);
+            options.decorateUpstream?.(socket);
+            return socket;
+        },
         handshakeMs: 1000, recheckMs: 30, checkTimeoutMs: 100,
         idleMs: 3000, lifetimeMs: 10000,
         ...options.broker
@@ -216,4 +221,58 @@ test('capacity, incomplete handshake and shutdown are bounded', { timeout: 7000 
     await f.broker.close();
     await waitFor(() => c.closed() && f.ends.length === 1);
     assert.deepEqual(f.ends, [['7', 'shutdown']]);
+});
+
+test('broker retains SQL fence until both local close events, even during shutdown', { timeout: 7000 }, async t => {
+    let closeIntercepted = false, closeDelivered = false, deliverClose;
+    const f = await fixture(t, {
+        decorateUpstream(socket) {
+            const emit = socket.emit;
+            socket.emit = function(event, ...args) {
+                if (event === 'close' && !closeIntercepted) {
+                    closeIntercepted = true;
+                    deliverClose = () => {
+                        if (closeDelivered) return;
+                        closeDelivered = true;
+                        emit.call(this,event,...args);
+                    };
+                    // Fail-safe for test cleanup even if an assertion throws.
+                    setTimeout(deliverClose,500).unref();
+                    return true;
+                }
+                return emit.call(this,event,...args);
+            };
+        }
+    });
+    const c = await f.open();
+    c.socket.write(handshake);
+    await waitFor(() => c.text() === 'OK\n');
+    let drained = false;
+    const closing = f.broker.close().then(() => { drained = true; });
+    try {
+        await waitFor(() => c.closed() && closeIntercepted);
+        assert.equal(f.ends.length,0,'receipt before upstream close event');
+        assert.equal(drained,false,'shutdown completed before closure');
+    } finally { deliverClose?.(); }
+    await closing;
+    assert.equal(closeDelivered,true);
+    assert.deepEqual(f.ends,[['7','shutdown']]);
+});
+
+test('broker shutdown drains the closure receipt before returning', { timeout: 7000 }, async t => {
+    let receiptStarted = false, receiptFinished = false;
+    const f = await fixture(t, { repository: {
+        async end() {
+            receiptStarted = true;
+            await delay(100);
+            receiptFinished = true;
+            return true;
+        }
+    } });
+    const c = await f.open();
+    c.socket.write(handshake);
+    await waitFor(() => c.text() === 'OK\n');
+    await f.broker.close();
+    assert.equal(receiptStarted,true);
+    assert.equal(receiptFinished,true);
 });
