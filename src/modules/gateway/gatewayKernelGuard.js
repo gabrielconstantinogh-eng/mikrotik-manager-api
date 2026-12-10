@@ -6,8 +6,6 @@ const { statSync } = require('node:fs');
 const { address, key, overlaps, parsePeers } = require('../wireguard/wireguardAdapter');
 const exec = promisify(execFile);
 const {deploymentProfile}=require('../../config/deploymentProfile');
-const HUB = 'mkm-hub';
-const SOURCE = '10.10.0.1';
 const NAMESPACE_HANDLE = '/run/mkm-gateway-netns';
 
 function assertExclusivePeer(raw, peer, host, profile='lab') {
@@ -23,7 +21,7 @@ function assertExclusivePeer(raw, peer, host, profile='lab') {
 }
 
 function assertRoute(raw, host, profile='lab') {
-    address(host);
+    address(host,profile);
     const routes = JSON.parse(raw);
     if (!Array.isArray(routes) || routes.length !== 1) throw Error('INVALID_ROUTE');
     const r = routes[0];
