@@ -7,6 +7,7 @@ const {createRenewalPlanner}=require('../src/modules/certificates/renewalPlanner
 const {agentDatabaseConfig}=require('../src/modules/wireguard/wireguardAgentDatabase');
 const {createCertificateSigner}=require('../src/modules/certificates/certificateSigner');
 const {createCertificateService}=require('../src/modules/certificates/certificateService');
+const {deploymentProfile}=require('../src/config/deploymentProfile');
 async function readCsr(){
     const chunks=[];let size=0;
     for await(const chunk of process.stdin){
@@ -25,15 +26,20 @@ async function main(){
         (['due','bootstrap','renewal','renewal-plan'].includes(action)&&(reservationId||actorId||certificateId)))throw Error('INVALID_ARGS');
     if(action==='renewal'&&process.env.MKM_CERT_RENEWAL_SIGN_ENABLED!=='1')throw Error('DISABLED');
     if(action==='renewal-plan'&&process.env.MKM_CERT_RENEWAL_PLAN_ENABLED!=='1')throw Error('DISABLED');
+    const explicit=process.env.MKM_DEPLOYMENT_PROFILE;
+    const profile=deploymentProfile(explicit ?? 'lab');
+    if(explicit===undefined && process.env.MKM_CERT_DB_NAME==='mikrotik_manager')throw Error('PROFILE_REQUIRED');
     const pool=new Pool({...agentDatabaseConfig({
+        MKM_DEPLOYMENT_PROFILE:explicit,
         WIREGUARD_AGENT_DB_SOCKET:process.env.MKM_CERT_DB_SOCKET,
         WIREGUARD_AGENT_DB_NAME:process.env.MKM_CERT_DB_NAME,
         WIREGUARD_AGENT_DB_PORT:process.env.MKM_CERT_DB_PORT
-    }),user:'mkm_certificate_manager',max:1,statement_timeout:8000,
+    }),user:profile.certificateRole,max:1,statement_timeout:8000,
         application_name:'mkm-certificate-manager'});
     pool.on('error',()=>console.error('Certificate Manager: conexão perdida.'));
     try{
         const signer=['issue','bootstrap','renewal'].includes(action)?createCertificateSigner({
+            profile:profile.name,
             caCertPath:process.env.MKM_CERT_CA_CERT,
             caKeyPath:process.env.MKM_CERT_CA_KEY,
             caFingerprint:process.env.MKM_CERT_CA_FINGERPRINT
@@ -42,7 +48,7 @@ async function main(){
         const result=action==='issue'?await service.issue({reservationId,actorId,csr:await readCsr()}):
             action==='revoke'?await service.revoke({reservationId,actorId,certificateId}):
             action==='bootstrap'?await processCertificateJobs(pool,service):
-            action==='renewal'?await processRenewalJobs(pool,signer,{enabled:true}):
+            action==='renewal'?await processRenewalJobs(pool,signer,{enabled:true,profile:profile.name}):
             action==='renewal-plan'?await createRenewalPlanner(pool,{enabled:true}).planDue():await service.due();
         console.log(JSON.stringify(result));
     }finally{await pool.end();}
