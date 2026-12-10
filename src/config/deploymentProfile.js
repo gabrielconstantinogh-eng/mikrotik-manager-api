@@ -15,7 +15,9 @@ const profiles = Object.freeze({
         certificateRole: 'mkm_certificate_manager', renewalRole: 'mkm_certificate_renewal',
         renewalNamespaceHandle: '/run/mkm-renewal-netns',
         maintenanceNamespaceHandle: '/run/mkm-maintenance-netns', maintenanceRole: 'mkm_maintenance', enrollmentRole: 'mkm_enrollment_worker',
-        enrollmentSocket: '/run/mkm-enrollment-probe.sock'
+        enrollmentSocket: '/run/mkm-enrollment-probe.sock',
+        monitorSocket: '/run/mkm-monitor-transport/rest.sock', monitorRole: 'mkm_monitor_transport',
+        verifierRole: 'mkm_certificate_verifier', verifyLoginRole: 'mkm_renewal_verify', verifyState: '/var/lib/mkm-renewal-verify-batch'
     }),
     primary: Object.freeze({
         name: 'primary', database: 'mikrotik_manager', dbPort: 5432,
@@ -31,6 +33,8 @@ const profiles = Object.freeze({
         caKeyPath: '/etc/mikrotik-manager/primary/pki/ca.key',
         maintenanceNamespaceHandle: '/run/mkm-primary-maintenance-netns', maintenanceRole: 'mkm_primary_maintenance', enrollmentRole: 'mkm_primary_enrollment',
         enrollmentSocket: '/run/mkm-primary-enrollment-probe.sock',
+        monitorSocket: '/run/mkm-primary-monitor-transport/rest.sock', monitorRole: 'mkm_primary_monitor_transport',
+        verifierRole: 'mkm_primary_cert_verifier', verifyLoginRole: 'mkm_primary_renewal_verify', verifyState: '/var/lib/mikrotik-manager/primary/verify',
         maintenanceKeys: '/etc/mikrotik-manager/primary/maintenance/keys',
         maintenanceState: '/var/lib/mikrotik-manager/primary/renewal'
     })
