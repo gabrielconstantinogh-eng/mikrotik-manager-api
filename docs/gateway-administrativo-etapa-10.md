@@ -862,3 +862,51 @@ Esperados GATEWAY_LAB_RESUME_ARTIFACTS_OK,
 GATEWAY_LAB_RUNTIME_RELOCATED, GATEWAY_LAB_RUNTIME_ACCESS_OK,
 e os marcadores de peer auth, guard, broker e conclusão.
 Ainda não executado na VPS. A API lab permanece inalterada.
+
+### Fase 2 homologada na VPS e fase 3 (API)
+
+Commit 251371d: os sete marcadores de retomada, realocação, acesso
+ao runtime, peer auth, guard systemd, broker systemd e conclusão
+passaram. Runtime definitivo desta instalação /opt/mkm-gateway-runtime.
+Broker real ativo, namespace/capabilities conferidos, guardião
+real respondeu ao peer correto e negou chave do hub. Backup HBA
+original /root/mkm-gateway-transport-backup.4yENaN. Ainda zero
+operadores e sessões; não houve login WinBox.
+
+deploy/gateway/physical-lab-api.sh LAB-FINAL-3-4 OPERATOR-1:
+fase 3, somente por root no worktree sem .env. Confirma DB
+mkm_routeros_lab:55432, migrations 32, CHECK de escopo físico,
+serviços ativos, socket root:mkm_gateway_frontend:660, usuário
+ativo único ID 1 e zero sessões/operadores. Verifica processo da
+API lab (UID/grupo, cwd, entrypoint e valores não secretos do
+ambiente), saúde inicial e PID produção. Não exibe .env, JWT,
+senhas ou conteúdo de /proc/environ.
+
+Copia código e dependências do worktree para release separado
+/opt/mkm-gateway-lab-api, root-owned, sem copiar .env. Testa carga
+de módulos Node sob mkm_lab_api. Mantém cwd /opt/mkm-routeros-lab
+e configuração original da API, inclusive arquivo de ambiente,
+sem modificar runtime compartilhado por monitor/worker. Cria
+drop-in exclusivo de mkm-lab-api.service substituindo somente
+ExecStart, acrescentando EnvironmentFile de flags do gateway e
+grupo suplementar frontend. Flags de tickets/stream=1, flag de
+provisionamento automático WinBox=0. Reinicia somente serviço
+mkm-lab-api, confere saúde, PID/entrypoint/env, grupo suplementar
+e visibilidade do socket dentro do namespace de montagem do
+processo. Verifica 401 para emissão sem sessão e upgrade com
+JWT inválido; sem emitir JWT, ticket válido ou enviar comandos
+ao roteador. Verifica PID da produção inalterado. Não altera
+Nginx ou abre porta pública; laboratório segue loopback 3001.
+
+Por último, confirmação explícita OPERATOR-1 na CLI autoriza
+usuário ativo ID 1, em transação com recibo audit_logs. CHECK
+do banco continua restringindo equipamento 3, reserva 4, WinBox.
+Não cria conta RouterOS, não autoriza outros usuários, não
+concede acesso administrativo automático fora do laboratório.
+Falha anterior à autorização tenta remover apenas drop-in/flags
+novos e restaurar API lab anterior; release isolado pode ficar
+para inspeção, não repetir cegamente. Backup da unit original
+root-only. Não reverte migrations ou transporte. A execução
+ainda não foi homologada na VPS. O login nativo, credenciais
+humanas, revogação física e integração Electron real serão
+verificados separadamente. Sem mudança em produção.
