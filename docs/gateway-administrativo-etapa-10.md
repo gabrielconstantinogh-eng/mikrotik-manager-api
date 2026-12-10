@@ -292,3 +292,63 @@ não atestam execução com systemd ou banco/kernel reais juntos.
 Suite esperada: 40 aprovados, um opt-in ignorado. Próximo incremento:
 reconciliação de órfãos e revogação persistente, depois homologação
 integrada em ambiente descartável e revisão de privilégios efetivos.
+
+### Homologação unitária do runtime
+
+VPS, Node 26.13.1, commit 9576332: 40 aprovados, zero falhas, um opt-in
+de kernel ignorado. git diff --check sem saída. Não constitui teste
+integrado com units instaladas.
+
+### Migration 032 — revogação e recuperação offline
+
+Revogação lógica (revoked_at) não equivale ao fechamento físico (ended_at).
+Triggers transacionais em operadores, usuários e sessões de login invalidam
+tickets pendentes e marcam sessões resgatadas como revogadas, conservando
+a barreira 031. Reabilitar o operador ou usuário não reativa uma sessão
+marcada. Logout, remoção da autorização ou alteração inválida de validade
+também revogam. Refresh normal de uma sessão ainda válida não revoga.
+Emissão/resgate passam a bloquear as linhas de usuário, sessão e operador
+antes da reserva, impedindo que uma alteração concorrente de autorização
+passe despercebida pelo trigger. Deadlocks/timeouts devem falhar fechados;
+testes multi-conexão e carga ainda pendentes.
+
+A inicialização do broker singleton exige mkm_gateway_start_allowed()
+verdadeiro. Qualquer sessão resgatada ainda sem fechamento impede iniciar.
+Essa consulta não é mecanismo de eleição distribuída: somente um broker
+por banco e deployment controlado pelo systemd. A role de transporte recebe
+apenas EXECUTE adicional nessa função, não nas funções de recuperação.
+
+Recuperação deliberadamente manual, exclusiva do DBA confiável:
+1. Identificar banco e deployment corretos. Desabilitar e impedir reativação
+   do socket e do serviço do broker; impedir novos pedidos pelo frontend.
+2. Confirmar que o cgroup de todos os processos do broker está vazio e que
+   os sockets administrativos anteriores foram encerrados no Linux.
+   Não aceitar apenas PID ausente, prazo expirado ou peer ausente.
+3. DBA bloquear login da role mkm_gateway_transport (NOLOGIN), terminar
+   conexões residuais e verificar ausência de membros capazes de SET ROLE,
+   transações preparadas e outras formas de acesso ao transporte. Manter
+   o ambiente offline durante toda a operação.
+4. Revisar IDs explícitos de sessões resgatadas sem ended_at e registrar
+   evidências operacionais. Apenas após a verificação independente, usar
+   mkm_gateway_recover_offline(bigint[],text) com confirmação literal
+   BROKER_STOPPED_SOCKETS_CLOSED. Lotes de 1 a 64 IDs únicos. Rejeita
+   role LOGIN, backend ativo, membros da role, transações preparadas,
+   IDs inexistentes ou já encerrados. Operação atômica e auditada com
+   gateway.session_recovered e database_actor. Não conceder EXECUTE à
+   API, transporte ou automação. A confirmação é uma atestação humana
+   confiável, não prova automática do estado do kernel.
+5. Confirmar ausência de sessões resgatadas sem fechamento antes de
+   restabelecer permissões e serviço em implantação revisada. O fluxo
+   normal de desprovisionamento ainda verifica isolamento e demais
+   requisitos; a recuperação não libera endereço diretamente.
+
+Não executar a recuperação no ambiente ativo nesta etapa. As funções
+não são instaladas fora do container descartável nesta homologação.
+Suite esperada: 40 Node aprovados + 1 opt-in ignorado; PostgreSQL
+001–032, GATEWAY_AUTHORIZATION_POSTGRES_OK,
+GATEWAY_LIFECYCLE_FENCE_OK e GATEWAY_REVOCATION_RECOVERY_OK.
+O teste SQL simula a atestação offline; não comprova fechamento do
+cgroup, ausência de conexões em outro host, ou reinício real do serviço.
+A estratégia privilegia segurança e pode exigir intervenção do DBA
+após falha. A próxima entrega deve integrar os processos reais em lab
+descartável, medir timeouts e validar privilégios efetivos.
