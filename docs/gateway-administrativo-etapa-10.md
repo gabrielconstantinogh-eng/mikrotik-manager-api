@@ -585,3 +585,26 @@ A saída será usada para preparar uma instalação controlada exclusiva
 do laboratório; não aplicar migrations nem grants às cegas. A prova
 de transporte TCP não autentica RouterOS. Login manual de teste
 e restrições de origem serão revisados antes de conectar.
+
+### Resultado do preflight físico
+
+VPS, commit 9786952: GATEWAY_PHYSICAL_PREFLIGHT_COMPLETE e
+LAB_DB_PREFLIGHT_OK. Serviço mkm-lab-api.service, usuário/grupo
+mkm_lab_api, runtime /opt/mkm-routeros-lab, env próprio, listener
+127.0.0.1:3001; PostgreSQL mkm_routeros_lab via socket local
+porta 55432, dono postgres, migrations até 029. API principal
+continua ativa e separada. Role de transporte ainda não cadastrada.
+pg_hba local aceita roles específicas via peer e rejeita demais.
+Equipamento 3 LAB-FINAL vinculado à reserva 4, 10.10.0.4,
+key_received. Namespace mkm-vpn e rota via mkm-hub com prefsrc
+10.10.0.1 confirmadas. Porém LAB_WINBOX_TCP_NOT_REACHABLE.
+Uma rota existente não comprova handshake ou serviço remoto ativo.
+O ruleset versionado isolation.nft já prevê saída TCP 8291, mas
+não foi confirmado o ruleset efetivo do kernel nesta execução.
+Antes de instalar gateway, confirmar conectividade de referência
+TCP 8443/22, status atual do peer, serviço WinBox e regras input/raw
+do RouterOS. Não abrir WAN, não adicionar regras genéricas nem
+alterar serviços preexistentes sem inspeção. Nenhuma alteração no
+banco ou ambiente ativo. Implantação futura deve restringir alvo e
+protocolo da primeira prova física ao LAB-FINAL/WinBox no servidor,
+não depender apenas da restrição IPC do desktop.
