@@ -503,3 +503,39 @@ Próximo: integrar caminho externo em laboratório e implementar
 túnel loopback no Electron, preservando acesso legado. Antes de
 expor rota, revisar configuração de logs e TLS, grupo do socket,
 limites de conexões no proxy e permissões do serviço.
+
+### Homologação WebSocket e túnel local
+
+API na VPS, commit 63ca9b0: npm ci (103 pacotes), npm audit sem
+vulnerabilidades reportadas, 51 aprovados e um opt-in ignorado.
+Electron no Linux Mint, commit ea539ff: 7/7 aprovados em loopback,
+npm ci --ignore-scripts concluído; 13 vulnerabilidades reportadas
+pelo desktop em revisão separada. Nenhum build/implantação.
+
+### Homologação HTTPS/WSS com proxy real em laboratório
+
+O runner integrado existente passa a incluir Nginx real, sem carregar
+configuração do host e sem iniciar units systemd. Em mount/netns
+descartáveis usa 127.0.0.1:14443 para TLS e 127.0.0.1:13001 para
+Fastify. Certificado autoassinado efêmero com SAN IP; cliente exige
+validação TLS, rejeita certificado sem âncora e confia apenas no
+certificado de teste. Não modificar trust store. Nginx sem acesso
+log, compressão WebSocket desabilitada na API; config dedicada
+com caminhos temporários e locations exatas. API e proxy de fixture
+usam UID 1/GID 65532 sem capabilities; role de fixture PostgreSQL
+via peer auth (daemon), grants de colunas de autenticação e emissão
+de ticket, sem claim. São processos de teste, não uma proposta de
+compartilhamento de UID/grupo para produção.
+
+runtime-wss.js registra as rotas reais gatewayRoutes e gatewayStreamRoutes
+com hook de JWT e sessão SQL equivalente ao app, em Fastify mínimo.
+Não inicia app.js completo. Emite ticket via HTTPS, envia JWT/ticket em
+headers de upgrade, aguarda READY, testa eco binário de 48 kB através do
+broker real e WireGuard e verifica recibo fechado. Testa também TLS
+não confiável e JWT inválido. Novo marcador GATEWAY_RUNTIME_WSS_NGINX_OK
+além dos oito marcadores anteriores. O teste integrado passa a exigir
+nginx instalado na VPS (não instalar automaticamente). Cliente é Node/ws,
+não o WinBox ou Electron real; ainda não demonstra integração entre
+desktop e VPS nem instalação systemd, autenticação RouterOS ou carga.
+Executar bash tests/gateway/run-runtime.sh no worktree sem .env.
+Nenhuma mudança no Nginx ativo, banco real, certificados ou firewall.
