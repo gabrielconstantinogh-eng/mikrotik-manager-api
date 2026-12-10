@@ -3,16 +3,20 @@ const {execFile}=require('node:child_process');const {promisify}=require('node:u
 const {agentDatabaseConfig}=require('../src/modules/wireguard/wireguardAgentDatabase');
 const {runBatch}=require('../src/modules/maintenance/maintenanceBatch');
 const exec=promisify(execFile);
+const {deploymentProfile}=require('../src/config/deploymentProfile');
 async function main(){
  const mode=process.argv[2];if(process.env.MKM_MAINTENANCE_BATCH_ENABLED!=='1'||process.getuid()===0||process.argv.length!==3||!['ssh','verify'].includes(mode))throw Error('DISABLED');
  const ssh=mode==='ssh',prefix=ssh?'MKM_MAINTENANCE':'MKM_VERIFY';
- const root=ssh?'/var/lib/mkm-maintenance-renewal':'/var/lib/mkm-renewal-verify-batch';
+ const explicit=process.env.MKM_DEPLOYMENT_PROFILE;
+ const profile=deploymentProfile(explicit ?? 'lab');
+ if(explicit===undefined&&process.env[prefix+'_DB_NAME']==='mikrotik_manager')throw Error('PROFILE_REQUIRED');
+ const root=profile.name==='primary'?(ssh?profile.maintenanceState:profile.verifyState):ssh?'/var/lib/mkm-maintenance-renewal':'/var/lib/mkm-renewal-verify-batch';
  if(process.env.STATE_DIRECTORY!==root)throw Error('STATE_DIRECTORY');
  const st=await fs.lstat(root);if(!st.isDirectory()||st.uid!==process.getuid()||(st.mode&0o077)!==0)throw Error('STATE_MODE');
  const cursor=path.join(root,'.batch-cursor');
- const client=new Client({...agentDatabaseConfig({WIREGUARD_AGENT_DB_SOCKET:process.env[prefix+'_DB_SOCKET'],WIREGUARD_AGENT_DB_NAME:process.env[prefix+'_DB_NAME'],WIREGUARD_AGENT_DB_PORT:process.env[prefix+'_DB_PORT']}),user:ssh?'mkm_maintenance':'mkm_renewal_verify',statement_timeout:8000});
+ const client=new Client({...agentDatabaseConfig({MKM_DEPLOYMENT_PROFILE:explicit,WIREGUARD_AGENT_DB_SOCKET:process.env[prefix+'_DB_SOCKET'],WIREGUARD_AGENT_DB_NAME:process.env[prefix+'_DB_NAME'],WIREGUARD_AGENT_DB_PORT:process.env[prefix+'_DB_PORT']}),user:ssh?profile.maintenanceRole:profile.verifyLoginRole,statement_timeout:8000});
  await client.connect();try{
- if(!ssh)await client.query('SET ROLE mkm_certificate_verifier');
+ if(!ssh)await client.query('SET ROLE '+profile.verifierRole);
  const result=await runBatch({
  readCursor:async()=>{try{return (await fs.readFile(cursor,'utf8')).trim();}catch(e){if(e.code==='ENOENT')return '0';throw e;}},
  next:async after=>(await client.query('SELECT public.mkm_maintenance_schedule_ids($1::bigint) AS id',[after])).rows[0]?.id,
