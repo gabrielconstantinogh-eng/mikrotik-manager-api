@@ -1190,3 +1190,49 @@ reiniciada, nenhuma alteração do RouterOS ou Electron nesta entrega.
 Próximo: após testes, preflight de contagens sem segredos, confirmar
 ausência de adoções pendentes, backup e implantação restrita ao lab
 com verificação da coleta e HTTP 410. Produção permanece intacta.
+
+### Homologação descartável 10.5B e instalação física 034
+
+VPS, commit b4ef6d5: 12/12 testes Node (dois inventário,
+dez configuração de monitoramento), zero falhas/ignorados.
+MIGRATIONS_001_034_OK, GATEWAY_LEGACY_CREDENTIALS_RETIRED_OK,
+GATEWAY_AUTHORIZATION_POSTGRES_OK, GATEWAY_LIFECYCLE_FENCE_OK e
+GATEWAY_REVOCATION_RECOVERY_OK. git diff --check sem saída.
+Expurgo seletivo e preservação exata da credencial REST comprovados
+em PostgreSQL descartável, não no banco ativo.
+
+Novo deploy/gateway/physical-lab-credentials.sh exige argumento
+LAB-FINAL-3-4-RETIRE-CREDENTIALS e worktree sem .env.
+Confirma PostgreSQL lab 55432/033, escopo existente, operador 1,
+zero claims/tickets válidos pendentes, zero adoções pendentes,
+coleta LAB-FINAL online recente, usuário mkm-monitor e
+serviços/processos/drop-in/flags esperados. Mostra somente contagens
+de linhas antigas e credenciais de monitoramento legado para revisão.
+Cria release root-owned /opt/mkm-gateway-lab-api-034 a partir
+do release 033 realmente implantado, substituindo apenas
+equipmentService.js e equipmentRoutes.js; não instala dependências,
+não copia .env, não promove alterações de provisionamento.
+Para apenas mkm-lab-api, revalida ausência de sessões e coleta,
+faz pg_dump custom em diretório root-only, valida listagem e
+checksum (não equivale a restauração testada). Com API parada,
+prepara drop-in novo e aplica 034. Confere colunas vazias,
+CHECK validado, recibo de auditoria e digest interno de todas
+as credenciais/configurações REST idêntico ao anterior, sem
+imprimir ou persistir o digest. Reinicia somente API lab,
+confere health, identidade processo, grupo, socket e 401 sem
+autenticação nas rotas antigas e gateway. HTTP 410 autenticado
+já comprovado em teste Fastify; não gera JWT administrativo
+artificial no servidor para testar a rota ativa. Aguarda nova
+coleta online após a inicialização, confirma PIDs inalterados
+do monitor lab, broker e API/monitor produção. Sem mudança de
+HBA, Nginx, RouterOS, escopo ou flags de provisionamento.
+Em falha antes de 034, tenta restaurar drop-in/release anterior.
+Se 034 estiver aplicada ou estado incerto, não reativa endpoint
+antigo nem restaura dump automaticamente; API lab pode ficar
+parada para diagnóstico. Não repetir instalador cegamente.
+Backup contém credenciais históricas e segue sujeito à política
+de retenção/rotação, não é expurgo físico de WAL/backups.
+Instalador ainda não executado. Próximo: fechar sessões WinBox/SSH,
+executar uma vez, confirmar marcadores e então validar abertura
+pela interface/recibos/revogação na 10.6. Nenhuma alteração
+realizada no ambiente ativo nesta rodada.
