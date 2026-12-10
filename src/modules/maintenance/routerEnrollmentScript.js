@@ -13,6 +13,7 @@ function enrollmentScript({id,host,password}){
   '    :if ([:len [/file find where name=$mkMaintFile]] != 0) do={ :error "MKM: arquivo SSH existente" };',
   '    :if ([:len [/ip firewall filter find where comment~"^mkm-maintenance-"]] != 0) do={ :error "MKM: firewall de manutencao existente" };',
  ],install:[
+  '        :set mkStage "SSH_KEY";',
   '        :local mkSshPub "";',
   '        :local mkMaintBody [:serialize to=json options=json.no-string-conversion value={"id"=$mkId;"proofToken"=$mkProof}];',
   '        :for mkN from=1 to=30 do={',
@@ -25,6 +26,7 @@ function enrollmentScript({id,host,password}){
   '            };',
   '        };',
   '        :if (([:len $mkSshPub] != 80) || ([:pick $mkSshPub 0 12] != "ssh-ed25519 ")) do={ :error "MKM: chave SSH indisponivel" };',
+  '        :set mkStage "SSH_SETUP";',
   '        :if (([/ip service get ssh disabled] = false) || ([:len [/user find where name="mkm-maintenance"]] != 0) || ([:len [/user group find where name="mkm-maintenance"]] != 0) || ([:len [/file find where name=$mkMaintFile]] != 0)) do={ :error "MKM: configuracao SSH alterada" };',
   '        :local mkMaintGroup false; :local mkMaintUser false; :local mkMaintFileMade false; :local mkMaintRules false; :local mkMaintSsh false;',
   '        :do {',
