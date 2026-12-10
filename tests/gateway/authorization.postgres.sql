@@ -34,7 +34,7 @@ DO $$ DECLARE x jsonb; h bytea:=decode(repeat('01',32),'hex'); BEGIN
  OR public.mkm_gateway_issue(1,1,1,'ssh',h) IS NOT NULL
  OR public.mkm_gateway_issue(1,1,1,'winbox',decode('aa','hex')) IS NOT NULL THEN RAISE EXCEPTION 'invalid target/actor accepted'; END IF;
  x:=public.mkm_gateway_issue(1,1,1,'winbox',h);
- IF x IS NULL OR x->>'id'<>'1' OR x ? 'host' OR x ? 'ticket_hash' THEN RAISE EXCEPTION 'issue contract'; END IF;
+ IF x IS NULL OR x->>'id'<>'1' OR x ? 'host' OR x ? 'ticket_hash' OR x ? 'sshFingerprint' THEN RAISE EXCEPTION 'issue contract'; END IF;
  BEGIN PERFORM public.mkm_gateway_claim(1,1,h); RAISE EXCEPTION 'API claimed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM 1 FROM public.gateway_sessions; RAISE EXCEPTION 'API reads table'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
@@ -57,7 +57,7 @@ END $$;
 INSERT INTO public.provisioning_maintenance_ssh(reservation_id,host_fingerprint) VALUES(1,'SHA256:'||repeat('A',43));
 DO $$ DECLARE x jsonb; BEGIN
  x:=public.mkm_gateway_issue(1,1,1,'ssh',decode(repeat('02',32),'hex'));
- IF x IS NULL OR x->>'id'<>'2' THEN RAISE EXCEPTION 'ssh issuance'; END IF;
+ IF x IS NULL OR x->>'id'<>'2' OR x->>'sshFingerprint' IS DISTINCT FROM 'SHA256:'||repeat('A',43) OR x ? 'host' THEN RAISE EXCEPTION 'ssh issuance'; END IF;
  -- Preserve exact interval constraint using original timestamp.
  UPDATE public.gateway_sessions SET issued_at=issued_at-interval '61 seconds',ticket_expires_at=ticket_expires_at-interval '61 seconds' WHERE id=2;
  IF public.mkm_gateway_claim(1,1,decode(repeat('02',32),'hex')) IS NOT NULL THEN RAISE EXCEPTION 'expired ticket accepted'; END IF;
