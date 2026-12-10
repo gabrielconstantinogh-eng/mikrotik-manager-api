@@ -1,0 +1,35 @@
+[Unit]
+Description=MKM SSH enrollment key writer (reviewed deployment only)
+BindsTo=mikrotik-wireguard-hub.service
+After=mikrotik-wireguard-hub.service postgresql.service
+Requires=postgresql.service mikrotik-maintenance-enrollment-probe.socket
+After=mikrotik-maintenance-enrollment-probe.socket
+[Service]
+Type=oneshot
+User=root
+Group=root
+Environment=MKM_ENROLLMENT_ENABLED=0
+EnvironmentFile=/etc/mikrotik-manager/maintenance/enrollment.env
+WorkingDirectory=/opt/mikrotik-manager/enrollment-runtime
+ExecStart=/usr/bin/node /opt/mikrotik-manager/enrollment-runtime/scripts/maintenance-enrollment.js
+NetworkNamespacePath=/run/netns/mkm-vpn
+BindReadOnlyPaths=/run/netns/mkm-vpn:/run/mkm-maintenance-netns
+# Explicitly narrow root capabilities to write protected keys, inspect WG. OpenSSH verification is delegated to a separate unit.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictNamespaces=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+ReadWritePaths=/etc/mikrotik-manager/maintenance/keys
+MemoryMax=128M
+TasksMax=32
+TimeoutStartSec=90s
+UMask=0077
+UnsetEnvironment=PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGPASSWORD PGPASSFILE PGSERVICE PGSERVICEFILE PGSSLMODE NODE_OPTIONS NODE_PATH DB_PASSWORD EQUIPMENT_ENCRYPTION_KEY JWT_SECRET MKM_CERT_CA_KEY SSH_AUTH_SOCK

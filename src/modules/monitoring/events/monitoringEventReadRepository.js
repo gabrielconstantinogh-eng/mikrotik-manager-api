@@ -1,5 +1,6 @@
 
 const pool = require('../../../config/database');
+const { lifecycleJoins, operational } = require('../../provisioning/lifecycleRead');
 
 function createMonitoringEventReadRepository(
     database = pool
@@ -70,6 +71,7 @@ function createMonitoringEventReadRepository(
 
                 JOIN equipments e
                   ON e.id = ev.equipment_id
+                ${lifecycleJoins}
 
                 LEFT JOIN monitoring_interfaces i
                   ON i.equipment_id = ev.equipment_id
@@ -79,6 +81,9 @@ function createMonitoringEventReadRepository(
                     $1::BIGINT IS NULL
                     OR ev.equipment_id = $1::BIGINT
                 )
+
+                -- Global operational feed excludes archived/isolating. Scoped history remains intact.
+                AND ($1::BIGINT IS NOT NULL OR (${operational}))
 
                 AND (
                     $2::BIGINT IS NULL

@@ -78,6 +78,9 @@ app.decorate('authenticate', async function (request, reply) {
         await app.register(vpsRoutes, { pool });
         if (process.env.PROVISIONING_ENABLED === '1') {
             await app.register(provisioningRoutes, { pool });
+            if (process.env.MKM_DECOMMISSION_ENABLED === '1') {
+                await app.register(require('./modules/provisioning/decommissionRoutes'), { pool });
+            }
             if (process.env.MKM_BOOTSTRAP_ENABLED === '1') {
                 await app.register(bootstrapRoutes, { pool });
             }
