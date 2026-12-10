@@ -6,6 +6,7 @@ const {promisify}=require('node:util');
 const {X509Certificate,createPublicKey,createHash,randomBytes}=require('node:crypto');
 const {address}=require('../wireguard/wireguardAdapter');
 
+const {deploymentProfile}=require('../../config/deploymentProfile');
 const DAYS=90, RENEW_DAYS=30, MAX_CSR=8192;
 const exec=promisify(execFile);
 class CertificateError extends Error {
@@ -47,7 +48,9 @@ async function workspace(work){
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mkm-csr-'));
     try{return await work(dir);}finally{fs.rmSync(dir,{recursive:true,force:true});}
 }
-function createCertificateSigner({caCertPath,caKeyPath,caFingerprint}){
+function createCertificateSigner({caCertPath,caKeyPath,caFingerprint,profile='lab'}){
+    const selected=deploymentProfile(profile);
+    if(profile==='primary'&&(caCertPath!==selected.caCertPath||caKeyPath!==selected.caKeyPath))fail('INVALID_CA_CONFIG');
     secureFile(caCertPath);secureFile(caKeyPath,true);
     const ca=new X509Certificate(fs.readFileSync(caCertPath));
     if(!/^[a-f0-9]{64}$/.test(caFingerprint||'')||fingerprint(ca)!==caFingerprint||
@@ -75,7 +78,7 @@ function createCertificateSigner({caCertPath,caKeyPath,caFingerprint}){
         });
     }
     async function sign(pem,host){
-        address(host);
+        address(host,profile);
         checkCA();
         const prepared=await prepare(pem);
         return workspace(async dir=>{
