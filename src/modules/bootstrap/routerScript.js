@@ -11,7 +11,7 @@ function bootstrapConfig(env){
     const endpoint=env.MKM_BOOTSTRAP_HUB_ENDPOINT;
     if(!isIPv4(endpoint)||endpoint.startsWith('10.10.0.')||endpoint.startsWith('127.')||endpoint==='0.0.0.0')throw Error('INVALID_BOOTSTRAP_ENDPOINT');
     const hubPublicKey=validatePublicKey(env.MKM_BOOTSTRAP_HUB_PUBLIC_KEY);
-    return {origin,endpoint,hubPublicKey,delivery:env.MKM_BOOTSTRAP_DELIVERY_ENABLED==='1',enrollment:env.MKM_ENROLLMENT_ENABLED==='1'};
+    return {origin,endpoint,hubPublicKey,delivery:env.MKM_BOOTSTRAP_DELIVERY_ENABLED==='1',enrollment:env.MKM_ENROLLMENT_ENABLED==='1',winbox:env.PROVISIONING_ENABLED==='1' && env.MKM_ADMIN_GATEWAY_ENABLED==='1' && env.MKM_GATEWAY_STREAM_ENABLED==='1' && env.MKM_BOOTSTRAP_DELIVERY_ENABLED==='1' && env.MKM_GATEWAY_WINBOX_PROVISIONING_ENABLED==='1'};
 }
 function generateRouterScript(reservation,config,proofToken=issueToken().token,monitorPassword){
     const {id,activation_token:token}=reservation;
@@ -22,7 +22,7 @@ function generateRouterScript(reservation,config,proofToken=issueToken().token,m
         MKM_BOOTSTRAP_HTTPS_ORIGIN:config.origin,MKM_BOOTSTRAP_HUB_ENDPOINT:config.endpoint,
         MKM_BOOTSTRAP_HUB_PUBLIC_KEY:config.hubPublicKey});
     const host=reservation.address,tag='mkm-bootstrap-'+id;
-    const extra=config.delivery?deliveryScript({id,host,password:monitorPassword,keyPassphrase:issueToken().token,enrollment:config.enrollment===true}):null;
+    const extra=config.delivery?deliveryScript({id,host,password:monitorPassword,keyPassphrase:issueToken().token,enrollment:config.enrollment===true,winbox:config.winbox===true}):null;
     const lines=[
         extra?'# MKM etapa 6B - tunel e REST, NAO ativacao completa':'# MKM etapa 6A - teste de tunel, NAO ativacao completa',
         '{',
