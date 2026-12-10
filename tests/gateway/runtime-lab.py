@@ -270,7 +270,7 @@ def main():
     cmd("mount","--bind","/proc/self/ns/net","/run/mkm-gateway-netns")
     assert stat.S_ISSOCK(os.stat("/run/postgresql/.s.PGSQL.5432").st_mode)
     assert sql("SELECT current_database()") == DB
-    assert sql("SELECT count(*) FROM public.schema_migrations")=="32"
+    assert sql("SELECT count(*) FROM public.schema_migrations")=="33"
     assert sql("SELECT count(*) FROM public.users")=="0"
     ip("link","set","lo","up")
     hub_priv=wg("genkey")
