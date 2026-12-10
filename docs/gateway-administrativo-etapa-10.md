@@ -564,3 +564,24 @@ manutenção para autenticação humana. Credenciais individuais
 temporárias automatizadas, verificação de identidade do processo
 local e controle IPC seguem como pendências antes da promoção.
 O recibo de conexão do gateway não prova sucesso do login RouterOS.
+
+### Preparação da homologação física
+
+Desktop commit baf8d36: 12/12 testes do túnel e launcher passaram.
+Integração IPC experimental em desenvolvimento, opt-in explícito,
+somente LAB-FINAL (ID 3, a confirmar reserva 4). Não abrir acesso
+de produção nem reutilizar credencial de manutenção.
+
+tests/gateway/physical-preflight.sh faz descoberta somente leitura na
+VPS: metadados de serviços, listeners, containers (sem variáveis),
+namespace e rota do LAB-FINAL, teste TCP de 8291 quando nc disponível,
+consulta read-only ao banco específico mkm_routeros_lab na porta
+55432 via peer local, migrations, associação do equipamento/reserva,
+roles e métodos de autenticação local. Não lê arquivos .env, chaves
+privadas ou senhas, não modifica banco, serviço, firewall ou roteador.
+Se PostgreSQL não estiver no socket local, reporta indisponibilidade
+e permite identificar o runtime real pelas informações anteriores.
+A saída será usada para preparar uma instalação controlada exclusiva
+do laboratório; não aplicar migrations nem grants às cegas. A prova
+de transporte TCP não autentica RouterOS. Login manual de teste
+e restrições de origem serão revisados antes de conectar.
