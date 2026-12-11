@@ -64,7 +64,8 @@ for(const [dir,name] of entries){
    if(name==='renewal-verify-batch')c=c.replace('SupplementaryGroups=mikrotik-api','SupplementaryGroups=mkm_primary_monitor_frontend');
    if(name==='gateway-broker'||name==='gateway-guard')c=c.replace('InaccessiblePaths=-/etc/mikrotik-manager/maintenance','InaccessiblePaths=-/etc/mikrotik-manager/primary/maintenance');
    if(name==='gateway-guard')c=c.replace('-/etc/mikrotik-manager/maintenance','-/etc/mikrotik-manager/primary/maintenance');
-   if(['bootstrap-proof','monitor-transport','wireguard-agent'].includes(name))c=c.replace('NetworkNamespacePath=/run/netns/mkm-primary-vpn','NetworkNamespacePath=/run/netns/mkm-primary-vpn\nBindReadOnlyPaths=/run/netns/mkm-primary-vpn');
+   if(['bootstrap-proof','monitor-transport'].includes(name))c=c.replace('NetworkNamespacePath=/run/netns/mkm-primary-vpn','NetworkNamespacePath=/run/netns/mkm-primary-vpn\nBindReadOnlyPaths=/run/netns/mkm-primary-vpn:/run/mkm-primary-bootstrap-netns');
+   if(name==='wireguard-agent')c=c.replace('NetworkNamespacePath=/run/netns/mkm-primary-vpn','NetworkNamespacePath=/run/netns/mkm-primary-vpn\nBindReadOnlyPaths=/run/netns/mkm-primary-vpn');
    if(name==='maintenance-batch')c=c.replace('StateDirectory=mkm-maintenance-renewal','StateDirectory=mikrotik-manager/primary/renewal');
    if(name==='renewal-verify-batch')c=c.replace('StateDirectory=mkm-renewal-verify-batch','StateDirectory=mikrotik-manager/primary/verify');
    if(name!=='certificate-bootstrap'&&name!=='certificate-renewal-plan'&&name!=='certificate-renewal-sign')c=c.replace('[Service]','[Service]\nInaccessiblePaths=-/etc/mikrotik-manager/primary/pki/ca.key -/etc/mikrotik-manager/primary/wireguard/hub.key');
