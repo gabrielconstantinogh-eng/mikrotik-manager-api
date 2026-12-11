@@ -40,6 +40,32 @@ echo MKM_PRIMARY_ROLLBACK_VERIFIED
 # Commit only in this network-isolated throwaway container to test actual login.
 docker exec "$cid" sh -ec "sed 's/^ROLLBACK;$/COMMIT;/' /tmp/mkm-acl/rehearse-primary-ownership.sql | sed '/^\\\\echo MKM_PRIMARY_OWNERSHIP_ROLLED_BACK$/d' > /tmp/mkm-acl/disposable-commit.sql"
 sql mikrotik_manager -f /tmp/mkm-acl/disposable-commit.sql
+# Exercise the real activation locking contract under the restricted API role.
+# Empty relations still require row-lock privileges at query planning time.
+sql mikrotik_manager <<'SQL'
+BEGIN;
+SET LOCAL ROLE mikrotik_manager;
+LOCK TABLE public.equipments IN SHARE ROW EXCLUSIVE MODE;
+SELECT reservation_id FROM public.provisioning_bootstrap_sessions WHERE false FOR UPDATE;
+SELECT r.id FROM public.provisioning_reservations r
+ JOIN public.provisioning_bootstrap_credentials k ON k.reservation_id=r.id
+ JOIN public.provisioning_bootstrap_csrs j ON j.reservation_id=r.id
+ JOIN public.provisioning_certificates c ON c.id=j.certificate_id
+ JOIN public.provisioning_wireguard_peers w ON w.reservation_id=r.id
+ JOIN public.provisioning_address_pool p ON p.address=r.address
+ WHERE false FOR SHARE OF r,k,j,c,w,p;
+ROLLBACK;
+DO $acl$
+BEGIN
+ IF has_column_privilege('mikrotik_manager','public.provisioning_bootstrap_credentials','password_ciphertext','UPDATE')
+ OR has_column_privilege('mikrotik_manager','public.provisioning_bootstrap_csrs','csr_pem','UPDATE')
+ OR has_column_privilege('mikrotik_manager','public.provisioning_certificates','fingerprint_sha256','UPDATE')
+ OR has_column_privilege('mikrotik_manager','public.provisioning_certificates','revoked_at','UPDATE')
+ OR has_column_privilege('mikrotik_manager','public.provisioning_certificates','not_after','UPDATE')
+ THEN RAISE EXCEPTION 'Unexpected activation write privilege'; END IF;
+END $acl$;
+SQL
+echo MKM_PRIMARY_ACTIVATION_LOCKS_OK
 # Explicit mappings for each technical OS account, including root enrollment.
 docker exec "$cid" sh -ec '
  while read -r map os role; do
