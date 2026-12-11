@@ -8,7 +8,7 @@ const SAFE_CODES = new Set([
 
 function assertBootstrapNamespace(stat = fs.statSync, profile='lab') {
     const current = stat('/proc/self/ns/net');
-    const expected = stat('/run/netns/'+deploymentProfile(profile).namespace);
+    const expected = stat(profile === 'primary' ? '/run/mkm-primary-bootstrap-netns' : '/run/netns/'+deploymentProfile(profile).namespace);
     if (current.dev !== expected.dev || current.ino !== expected.ino) {
         throw Object.assign(new Error('Namespace incorreto.'), { code: 'INVALID_NAMESPACE' });
     }
