@@ -18,7 +18,7 @@ function assertAgentProfile(env, stat=statSync) {
         || env.WIREGUARD_AGENT_DB_SOCKET !== '/run/postgresql')
         throw Error('AGENT_PROFILE_MISMATCH');
     const actual=stat('/proc/self/ns/net');
-    const expected=stat('/run/netns/'+p.namespace);
+    const expected=stat(p.name==='primary'?'/run/mkm-primary-agent-netns':'/run/netns/'+p.namespace);
     if (actual.dev!==expected.dev || actual.ino!==expected.ino)
         throw Error('AGENT_NAMESPACE_MISMATCH');
     return p;
