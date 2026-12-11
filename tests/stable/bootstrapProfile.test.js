@@ -27,6 +27,6 @@ test('primary proof, delivery and enrollment reject lab source before SQL',async
 test('primary proof checks its own namespace',()=>{
  const calls=[];
  assertBootstrapNamespace(p=>{calls.push(p);return {dev:1,ino:2};},'primary');
- assert.deepEqual(calls,['/proc/self/ns/net','/run/netns/mkm-primary-vpn']);
+ assert.deepEqual(calls,['/proc/self/ns/net','/run/mkm-primary-bootstrap-netns']);
  assert.throws(()=>assertBootstrapNamespace(p=>({dev:1,ino:p.startsWith('/proc')?2:3}),'primary'),{code:'INVALID_NAMESPACE'});
 });
