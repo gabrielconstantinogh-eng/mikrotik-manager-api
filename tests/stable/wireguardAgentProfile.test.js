@@ -14,7 +14,7 @@ test('agent matches selected database, role and namespace',()=>{
     for(const name of ['lab','primary']){
         const p=deploymentProfile(name),env=envFor(name);
         const stat=path=>{
-            assert.ok(['/proc/self/ns/net','/run/netns/'+p.namespace].includes(path));
+            assert.ok(['/proc/self/ns/net',name==='primary'?'/run/mkm-primary-agent-netns':'/run/netns/'+p.namespace].includes(path));
             return {dev:1,ino:2};
         };
         assert.equal(assertAgentProfile(env,stat),p);
