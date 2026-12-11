@@ -39,6 +39,14 @@ GRANT SELECT,INSERT ON public.provisioning_bootstrap_sessions TO mikrotik_manage
 GRANT UPDATE(aborted_at) ON public.provisioning_bootstrap_sessions TO mikrotik_manager;
 GRANT SELECT,INSERT,DELETE ON public.provisioning_bootstrap_credentials TO mikrotik_manager;
 GRANT SELECT ON public.provisioning_bootstrap_csrs,public.provisioning_certificates TO mikrotik_manager;
+-- PostgreSQL row locks require UPDATE on at least one column per locked table.
+-- Activation uses FOR SHARE; do not grant writes to credential bytes, CSR,
+-- certificate fingerprints, validity, revocation or issuance fields.
+-- Compatibility grants: username has a fixed CHECK; created_at is metadata.
+-- Replace with a narrowly scoped locking function in the next security review.
+GRANT UPDATE(username) ON public.provisioning_bootstrap_credentials TO mikrotik_manager;
+GRANT UPDATE(created_at) ON public.provisioning_bootstrap_csrs TO mikrotik_manager;
+GRANT UPDATE(created_at) ON public.provisioning_certificates TO mikrotik_manager;
 GRANT SELECT,INSERT ON public.provisioning_activations TO mikrotik_manager;
 GRANT EXECUTE ON FUNCTION public.mkm_gateway_issue(bigint,bigint,bigint,text,bytea),
  public.mkm_decommission_enqueue(bigint,bigint,text,text),
