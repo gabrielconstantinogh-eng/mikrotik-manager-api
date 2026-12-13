@@ -63,9 +63,8 @@ UPDATE provisioning_certificates SET not_before=now()-interval '91 days',not_aft
 DO $$ BEGIN IF public.mkm_authorize_early_renewal(1,1,'expired certificate') THEN RAISE EXCEPTION 'Expired cert accepted'; END IF; END $$;
 UPDATE provisioning_certificates SET not_before=now()-interval '3 days',not_after=now()+interval '87 days' WHERE id=1;
 DO $$ BEGIN
- IF NOT public.mkm_authorize_early_renewal(1,1,'fixture early rotation')
- OR (SELECT array_agg(reservation_id) FROM public.mkm_renewal_eligible) IS DISTINCT FROM ARRAY[1]::bigint[]
- THEN RAISE EXCEPTION 'Scoped authorization failed'; END IF;
+ IF NOT public.mkm_authorize_early_renewal(1,1,'fixture early rotation') THEN RAISE EXCEPTION 'Authorization failed'; END IF;
+ IF (SELECT array_agg(reservation_id) FROM public.mkm_renewal_eligible) IS DISTINCT FROM ARRAY[1]::bigint[] THEN RAISE EXCEPTION 'Scoped authorization failed'; END IF;
  IF public.mkm_authorize_early_renewal(1,1,'duplicate')
  OR (SELECT count(*) FROM audit_logs WHERE action='provisioning.early_renewal_authorized')<>1
  THEN RAISE EXCEPTION 'Duplicate authorization'; END IF;
