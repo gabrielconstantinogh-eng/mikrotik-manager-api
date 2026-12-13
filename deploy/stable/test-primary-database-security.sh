@@ -71,6 +71,21 @@ echo MKM_PRIMARY_ACTIVATION_LOCKS_OK
 echo '===== EARLY TLS RENEWAL ====='
 { printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/037_certificate_early_renewal.sql; } | sql mikrotik_manager
 sql mikrotik_manager < tests/certificates/earlyRenewal.primary.postgres.sql
+echo '===== ACTIVATION LEAST PRIVILEGE ====='
+{ printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/038_activation_lock_privileges.sql; } | sql mikrotik_manager
+# The previous fixture rolled back rows, not sequence increments.
+# Reset ONLY the known empty fixture tables in this disposable database.
+sql mikrotik_manager <<'SQL'
+DO $ DECLARE t text; seq text; n bigint; BEGIN
+ FOREACH t IN ARRAY ARRAY['users','provisioning_reservations','provisioning_certificates'] LOOP
+  EXECUTE format('SELECT count(*) FROM public.%I',t) INTO n;
+  IF n<>0 THEN RAISE EXCEPTION 'Fixture table not empty: %',t; END IF;
+  seq:=pg_get_serial_sequence('public.'||t,'id');
+  PERFORM setval(seq::regclass,1,false);
+ END LOOP;
+END $;
+SQL
+sql mikrotik_manager < tests/bootstrap/activationPrivileges.primary.postgres.sql
 # Explicit mappings for each technical OS account, including root enrollment.
 docker exec "$cid" sh -ec '
  while read -r map os role; do
