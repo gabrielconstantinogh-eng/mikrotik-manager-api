@@ -66,6 +66,11 @@ BEGIN
 END $acl$;
 SQL
 echo MKM_PRIMARY_ACTIVATION_LOCKS_OK
+# Migration 037 must be rehearsed after the primary ownership transfer.
+# Use the same NOLOGIN owner as production; never grant the API migration rights.
+echo '===== EARLY TLS RENEWAL ====='
+{ printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/037_certificate_early_renewal.sql; } | sql mikrotik_manager
+sql mikrotik_manager < tests/certificates/earlyRenewal.primary.postgres.sql
 # Explicit mappings for each technical OS account, including root enrollment.
 docker exec "$cid" sh -ec '
  while read -r map os role; do
