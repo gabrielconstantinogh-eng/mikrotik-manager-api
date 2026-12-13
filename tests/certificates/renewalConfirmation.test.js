@@ -37,3 +37,22 @@ test('Candidato ausente, ID divergente e recusa transacional falham fechados',as
     assert.deepEqual(await fixture({response:'already_confirmed'}).service.confirm('1','2'),{status:'already_confirmed'});
     await assert.rejects(fixture({response:'unknown'}).service.confirm('1','2'),/INVALID_RENEWAL_CONFIRMATION_RESULT/);
 });
+
+test('verification diagnostics expose fixed phases, never exception text',async()=>{
+ for(const phase of ['DECRYPT','TLS_IDENTITY','TLS_RESOURCES']){
+  const messages=[];
+  const calls=[];
+  const pool={query:async(sql)=>{calls.push(sql);return {rows:[{result:row}]};}};
+  const service=createRenewalConfirmation(pool,{enabled:true,profile:'lab',
+   onDiagnostic:code=>messages.push(code),
+   decrypt:()=>{if(phase==='DECRYPT')throw Error('private credential');return 'secret';},
+   createClient:()=>({
+    getIdentity:async()=>{if(phase==='TLS_IDENTITY')throw Error('private response');return {name:'lab'};},
+    getResources:async()=>{throw Error('private resources');}
+   })
+  });
+  assert.deepEqual(await service.confirm('1','2'),{status:'verification_failed'});
+  assert.deepEqual(messages,[phase]);
+  assert.ok(calls.every(sql=>!sql.includes('mkm_renewal_confirm(')));
+ }
+});
