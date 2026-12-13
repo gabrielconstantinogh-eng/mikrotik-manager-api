@@ -76,14 +76,14 @@ echo '===== ACTIVATION LEAST PRIVILEGE ====='
 # The previous fixture rolled back rows, not sequence increments.
 # Reset ONLY the known empty fixture tables in this disposable database.
 sql mikrotik_manager <<'SQL'
-DO $ DECLARE t text; seq text; n bigint; BEGIN
+DO $fixture_reset$ DECLARE t text; seq text; n bigint; BEGIN
  FOREACH t IN ARRAY ARRAY['users','provisioning_reservations','provisioning_certificates'] LOOP
   EXECUTE format('SELECT count(*) FROM public.%I',t) INTO n;
   IF n<>0 THEN RAISE EXCEPTION 'Fixture table not empty: %',t; END IF;
   seq:=pg_get_serial_sequence('public.'||t,'id');
   PERFORM setval(seq::regclass,1,false);
  END LOOP;
-END $;
+END $fixture_reset$;
 SQL
 sql mikrotik_manager < tests/bootstrap/activationPrivileges.primary.postgres.sql
 # Explicit mappings for each technical OS account, including root enrollment.
