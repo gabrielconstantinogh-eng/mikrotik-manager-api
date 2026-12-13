@@ -84,7 +84,10 @@ SET LOCAL ROLE mkm_primary_maintenance;
 DO $$ DECLARE v JSONB; BEGIN
  v:=public.mkm_maintenance_renewal(1,NULL,NULL,NULL);
  IF v IS DISTINCT FROM jsonb_build_object('status','csr_required','id','1','previous_fingerprint',repeat('c',64)) THEN RAISE EXCEPTION 'wrong discovery: %',v; END IF;
- IF public.mkm_maintenance_renewal(2,NULL,NULL,NULL) IS NOT NULL OR public.mkm_maintenance_renewal(1,2,NULL,NULL) IS NOT NULL THEN RAISE EXCEPTION 'wrong job accepted'; END IF;
+ -- Reservation 2 has valid SSH enrollment but no renewal authorization.
+ IF public.mkm_maintenance_renewal(2,NULL,NULL,NULL) IS DISTINCT FROM '{"status":"idle"}'::jsonb THEN RAISE EXCEPTION 'unapproved reservation not idle'; END IF;
+ IF public.mkm_maintenance_renewal(2,1,NULL,NULL) IS NOT NULL THEN RAISE EXCEPTION 'cross-reservation job accepted'; END IF;
+ IF public.mkm_maintenance_renewal(1,2,NULL,NULL) IS NOT NULL THEN RAISE EXCEPTION 'wrong job accepted'; END IF;
  v:=public.mkm_maintenance_renewal(1,1,repeat('A',100),repeat('1',64));
  IF v->>'status' IS DISTINCT FROM 'pending' OR v->>'csr_hash' IS DISTINCT FROM repeat('1',64) THEN RAISE EXCEPTION 'submit failed'; END IF;
  IF public.mkm_maintenance_renewal(1,1,repeat('A',100),repeat('1',64)) IS DISTINCT FROM v THEN RAISE EXCEPTION 'submit not idempotent'; END IF;
