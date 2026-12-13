@@ -68,7 +68,13 @@ function createActivationService(pool,{
             await client.query('SELECT reservation_id FROM provisioning_bootstrap_sessions WHERE reservation_id=$1 FOR UPDATE',[id]);
             const existing=await receipt(client,id);
             if(existing){await client.query('COMMIT');return existing;}
-            const current=await candidate(client,id,true);
+            // The primary schema grants only the scoped row-lock function, not
+            // UPDATE on bootstrap credentials, CSR or certificate metadata.
+            if(profile==='primary'){
+                const locked=await client.query('SELECT public.mkm_activation_lock_candidate($1::bigint) AS locked',[id]);
+                if(locked.rows[0]?.locked!==true)throw conflict('ACTIVATION_CHANGED');
+            }
+            const current=await candidate(client,id,profile!=='primary');
             if(!sameCandidate(initial,current)||Date.now()-Date.parse(collectedAt)>30000)throw conflict('ACTIVATION_CHANGED');
             const inserted=await client.query(
                 "INSERT INTO equipments(name,host,username,description,provisioning_reservation_id) VALUES($1,$2,'managed',$3,$4) RETURNING id::text AS id",
