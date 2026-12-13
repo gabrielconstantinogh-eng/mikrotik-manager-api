@@ -1,7 +1,7 @@
 const {Client}=require('pg');const fs=require('node:fs/promises');const path=require('node:path');
 const {execFile}=require('node:child_process');const {promisify}=require('node:util');
 const {agentDatabaseConfig}=require('../src/modules/wireguard/wireguardAgentDatabase');
-const {runBatch}=require('../src/modules/maintenance/maintenanceBatch');
+const {runBatch,safeWorkerReport}=require('../src/modules/maintenance/maintenanceBatch');
 const exec=promisify(execFile);
 const {deploymentProfile}=require('../src/config/deploymentProfile');
 async function main(){
@@ -21,7 +21,13 @@ async function main(){
  readCursor:async()=>{try{return (await fs.readFile(cursor,'utf8')).trim();}catch(e){if(e.code==='ENOENT')return '0';throw e;}},
  next:async after=>(await client.query('SELECT public.mkm_maintenance_schedule_ids($1::bigint) AS id',[after])).rows[0]?.id,
  saveCursor:async target=>{const tmp=cursor+'.tmp';await fs.unlink(tmp).catch(e=>{if(e.code!=='ENOENT')throw e;});await fs.writeFile(tmp,target+'\n',{flag:'wx',mode:0o600});await fs.rename(tmp,cursor);},
- execute:async id=>{const script=path.join(__dirname,ssh?'maintenance-renewal-step.js':'renewal-verify-step.js');const args=[process.execPath,script,id];await exec(ssh?'/usr/bin/flock':process.execPath,ssh?['-n',path.join(root,id+'.lock'),...args]:args.slice(1),{timeout:ssh?145000:55000,maxBuffer:65536});}
+ execute:async id=>{const script=path.join(__dirname,ssh?'maintenance-renewal-step.js':'renewal-verify-step.js');const args=[process.execPath,script,id];try{
+ const output=await exec(ssh?'/usr/bin/flock':process.execPath,ssh?['-n',path.join(root,id+'.lock'),...args]:args.slice(1),{timeout:ssh?145000:55000,maxBuffer:65536});
+ for(const report of safeWorkerReport(output.stdout,output.stderr))console.log(JSON.stringify({mode,id,...report}));
+ }catch(error){
+ for(const report of safeWorkerReport(error.stdout,error.stderr))console.log(JSON.stringify({mode,id,...report}));
+ throw Error('WORKER_FAILED');
+ }}
  });console.log(JSON.stringify(result));
  }finally{await client.end();}
 }
