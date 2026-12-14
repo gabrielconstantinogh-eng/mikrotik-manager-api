@@ -2,8 +2,8 @@ const {validateId}=require('../provisioning/provisioningValidation');
 const {address}=require('../wireguard/wireguardAdapter');
 
 // Secret-free, one explicitly selected job. Never select a certificate by name alone.
-function generateRenewalSwitchScript({reservationId,renewalId,host,previousFingerprint,fingerprint}){
-    validateId(reservationId);validateId(renewalId);address(host);
+function generateRenewalSwitchScript({reservationId,renewalId,host,previousFingerprint,fingerprint,profile='lab'}){
+    validateId(reservationId);validateId(renewalId);address(host,profile);
     if(![previousFingerprint,fingerprint].every(v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v))||previousFingerprint===fingerprint)
         throw Error('INVALID_RENEWAL_SWITCH_CONFIG');
     const name=`mkm-renewal-${reservationId}-${renewalId}`;

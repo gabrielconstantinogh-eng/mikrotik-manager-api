@@ -5,7 +5,7 @@ const {createRenewalRequests}=require('./renewalRequests');
 const {createRenewalDelivery}=require('./renewalDelivery');
 const {address}=require('../wireguard/wireguardAdapter');
 const allowedErrors=new Map([['RENEWAL_DENIED',403],['INVALID_CSR',400],['CSR_CONFLICT',409]]);
-async function createRenewalApp({pool,enabled=false,maxPerMinute=30}={}){
+async function createRenewalApp({pool,enabled=false,maxPerMinute=30,profile='lab'}={}){
     const app=Fastify({logger:false,trustProxy:false,bodyLimit:12288,
         requestTimeout:5000,connectionTimeout:5000,keepAliveTimeout:1000,
         maxRequestsPerSocket:1,forceCloseConnections:true});
@@ -21,11 +21,11 @@ async function createRenewalApp({pool,enabled=false,maxPerMinute=30}={}){
     if(!enabled)return app;
     await app.register(rateLimit,{global:true,max:maxPerMinute,timeWindow:'1 minute',
         keyGenerator:req=>req.raw.socket.remoteAddress||'unknown'});
-    const requests=createRenewalRequests(pool,{enabled:true});
-    const delivery=createRenewalDelivery(pool,{enabled:true});
+    const requests=createRenewalRequests(pool,{enabled:true,profile});
+    const delivery=createRenewalDelivery(pool,{enabled:true,profile});
     const bind=(method,limit)=>({bodyLimit:limit,handler:async(req,reply)=>{
         const source=req.raw.socket.remoteAddress;
-        try{address(source);}catch{return reply.code(403).send({error:'RENEWAL_DENIED'});}
+        try{address(source,profile);}catch{return reply.code(403).send({error:'RENEWAL_DENIED'});}
         if(typeof req.headers['content-type']!=='string'||
             req.headers['content-type'].split(';')[0].trim().toLowerCase()!=='application/json')
             return reply.code(415).send({error:'RENEWAL_REQUEST_REJECTED'});

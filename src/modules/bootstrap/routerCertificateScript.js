@@ -3,11 +3,13 @@ const {enrollmentScript}=require('../maintenance/routerEnrollmentScript');
 const {address}=require('../wireguard/wireguardAdapter');
 const {newWinboxPreflight,addWinboxRule}=require('../gateway/routerWinboxFirewall');
 
-function deliveryScript({id,host,password,keyPassphrase,enrollment=false,winbox=false,sshHumanPassword=false}){
-    validateId(id);address(host);hashToken(password);hashToken(keyPassphrase);
+const {deploymentProfile}=require('../../config/deploymentProfile');
+function deliveryScript({id,host,password,keyPassphrase,enrollment=false,winbox=false,sshHumanPassword=false,profile='lab'}){
+    const {source}=deploymentProfile(profile);
+    validateId(id);address(host,profile);hashToken(password);hashToken(keyPassphrase);
     if(password===keyPassphrase)throw Error('INVALID_KEY_PASSPHRASE');
     const name='mkm-rest-'+id,file=name+'.crt',template=name+'-request';
-    const maintenance=enrollment?enrollmentScript({id,host,password:issueToken().token,sshHumanPassword:sshHumanPassword===true}):null;
+    const maintenance=enrollment?enrollmentScript({id,host,profile,password:issueToken().token,sshHumanPassword:sshHumanPassword===true}):null;
     return {
         preflight:[
             ...(maintenance?maintenance.preflight:[]),
@@ -39,7 +41,7 @@ function deliveryScript({id,host,password,keyPassphrase,enrollment=false,winbox=
             '        :local mkLeaf ""; :local mkFingerprint "";',
             '        :for mkWait from=1 to=30 do={',
             '            :if ([:len $mkLeaf] = 0) do={',
-            '                :local mkResponse [/tool fetch url="http://10.10.0.1:8787/certificate" src-address=$mkHost http-method=post http-header-field="Content-Type:application/json" http-data=$mkCsrBody http-max-redirect-count=0 idle-timeout=5s output=user as-value];',
+            '                :local mkResponse [/tool fetch url="http://'+source+':8787/certificate" src-address=$mkHost http-method=post http-header-field="Content-Type:application/json" http-data=$mkCsrBody http-max-redirect-count=0 idle-timeout=5s output=user as-value];',
             '                :local mkCertReply [:deserialize from=json value=($mkResponse->"data")];',
             '                :if (($mkCertReply->"status") = "certificate_ready") do={ :set mkLeaf ($mkCertReply->"certificate"); :set mkFingerprint ($mkCertReply->"fingerprint"); } else={',
             '                    :if (($mkCertReply->"status") != "pending") do={ :error "MKM: resposta de certificado invalida" };',
@@ -63,18 +65,18 @@ function deliveryScript({id,host,password,keyPassphrase,enrollment=false,winbox=
             '        # Refuse a concurrent web service change; do not overwrite active services.',
             '        :if (([/ip service get www disabled] = false) || ([/ip service get www-ssl disabled] = false) || ([:len [/ip service find where port=8443 and disabled=no]] != 0)) do={ :error "MKM: servico web alterado" };',
             '        /user group add name=mkm-monitor policy=read,test,api,rest-api,!local,!telnet,!ssh,!ftp,!reboot,!write,!policy,!winbox,!password,!web,!sniff,!sensitive,!romon;',
-            '        /user add name=mkm-monitor group=mkm-monitor password=$mkPassword address=10.10.0.1/32 comment=$mkTag;',
+            '        /user add name=mkm-monitor group=mkm-monitor password=$mkPassword address='+source+'/32 comment=$mkTag;',
             '        :set mkUserCreated true;',
-            '        /ip firewall filter add chain=input action=accept in-interface=$mkIface src-address=10.10.0.1/32 dst-address="'+host+'/32" protocol=tcp dst-port=8443 comment=$mkTag place-before=[:pick [/ip firewall filter find] 0];',
-            '        /ip firewall filter add chain=input action=accept in-interface=$mkIface src-address=10.10.0.1/32 dst-address="'+host+'/32" protocol=icmp comment=$mkTag place-before=[:pick [/ip firewall filter find] 0];',
+            '        /ip firewall filter add chain=input action=accept in-interface=$mkIface src-address='+source+'/32 dst-address="'+host+'/32" protocol=tcp dst-port=8443 comment=$mkTag place-before=[:pick [/ip firewall filter find] 0];',
+            '        /ip firewall filter add chain=input action=accept in-interface=$mkIface src-address='+source+'/32 dst-address="'+host+'/32" protocol=icmp comment=$mkTag place-before=[:pick [/ip firewall filter find] 0];',
             '        /ip firewall filter add chain=input action=drop in-interface=!wg-mkm protocol=tcp dst-port=8443 comment=$mkTag place-before=[:pick [/ip firewall filter find] 0];',
-            '        /ip service set www-ssl certificate=$mkCert address=10.10.0.1/32 port=8443 tls-version=only-1.2 disabled=no;',
+            '        /ip service set www-ssl certificate=$mkCert address='+source+'/32 port=8443 tls-version=only-1.2 disabled=no;',
             '        :set mkWebChanged true;',
             ...(maintenance?maintenance.install:[]),
-            ...(winbox===true?['        :set mkStage "WINBOX_SETUP";',...newWinboxPreflight(),addWinboxRule(id,host)]:[]),
+            ...(winbox===true?['        :set mkStage "WINBOX_SETUP";',...newWinboxPreflight(),addWinboxRule(id,host,profile)]:[]),
             '        :set mkStage "REST_REPORT";',
             '        :local mkReportBody [:serialize to=json options=json.no-string-conversion value={"id"=$mkId;"proofToken"=$mkProof;"fingerprint"=$mkFingerprint}];',
-            '        :local mkReport [/tool fetch url="http://10.10.0.1:8787/rest-report" src-address=$mkHost http-method=post http-header-field="Content-Type:application/json" http-data=$mkReportBody http-max-redirect-count=0 idle-timeout=5s output=user as-value];',
+            '        :local mkReport [/tool fetch url="http://'+source+':8787/rest-report" src-address=$mkHost http-method=post http-header-field="Content-Type:application/json" http-data=$mkReportBody http-max-redirect-count=0 idle-timeout=5s output=user as-value];',
             '        :local mkReportReply [:deserialize from=json value=($mkReport->"data")];',
             '        :if (($mkReportReply->"status") != "rest_reported") do={ :error "MKM: confirmacao recusada" };',
             '    } on-error={',

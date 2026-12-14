@@ -1,7 +1,7 @@
 const {validateId,validatePublicKey}=require('../provisioning/provisioningValidation');
 const {address,overlaps}=require('../wireguard/wireguardAdapter');
 const {publicKey,assertPeer}=require('./enrollmentContract');
-async function runOnce(client,{inspect,ensureKey,probe,now=Date.now,onRetry=()=>{}}){
+async function runOnce(client,{inspect,ensureKey,probe,profile='lab',now=Date.now,onRetry=()=>{}}){
  await client.query('BEGIN');
  let job; let stage='candidate';
  try {
@@ -9,7 +9,7 @@ async function runOnce(client,{inspect,ensureKey,probe,now=Date.now,onRetry=()=>
   if(lock?.acquired!==true){await client.query('ROLLBACK');return 'busy';}
   job=(await client.query('SELECT public.mkm_enrollment_next() AS target')).rows[0]?.target;
   if(!job){await client.query('COMMIT');return 'idle';}
-  validateId(job.id);validatePublicKey(job.wg_key);address(job.host);
+  validateId(job.id);validatePublicKey(job.wg_key);address(job.host,profile);
   await client.query('SELECT pg_advisory_xact_lock(704008,hashtext($1::text))',[job.id]);
   const current=(await client.query('SELECT public.mkm_enrollment_target($1::bigint) AS target',[job.id])).rows[0]?.target;
   if(!current||['id','host','wg_key','public_key','phase','identity'].some(k=>job[k]!==current[k])){await client.query('ROLLBACK');return 'changed';}

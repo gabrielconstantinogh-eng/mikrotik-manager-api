@@ -9,7 +9,7 @@ const { MAX_SESSION_SECONDS, IDLE_TIMEOUT_SECONDS } = require('./gatewayContract
 // Production wiring must bind this to a private Unix socket, with verified
 // frontend identity, the dedicated database role and an isolated kernel guard.
 function createGatewayBroker({
-    repository, verifyPeer, dial, onReceiptError = () => {},
+    repository, verifyPeer, dial, profile='lab', onReceiptError = () => {},
     maxSessions = 16, handshakeMs = 5000, recheckMs = 2000,
     checkTimeoutMs = 2500, idleMs = IDLE_TIMEOUT_SECONDS * 1000,
     lifetimeMs = MAX_SESSION_SECONDS * 1000
@@ -146,7 +146,7 @@ function createGatewayBroker({
             pendingClaim = true;
             try {
                 const result = await repository.claim(request);
-                if (result !== null) target = validateTarget(result);
+                if (result !== null) target = validateTarget(result,profile);
             } catch {
                 finish('transport_error');
             } finally {

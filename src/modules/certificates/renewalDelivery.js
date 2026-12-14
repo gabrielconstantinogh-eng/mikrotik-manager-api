@@ -2,12 +2,12 @@ const {validateId,ProvisioningError}=require('../provisioning/provisioningValida
 const {address}=require('../wireguard/wireguardAdapter');
 const {renewalHash}=require('./renewalRequests');
 function denied(){return new ProvisioningError(403,'RENEWAL_DENIED','Renovação não autorizada.');}
-function createRenewalDelivery(pool,{enabled=false}={}){
+function createRenewalDelivery(pool,{enabled=false,profile='lab'}={}){
     async function poll(body,source){
         if(enabled!==true||!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length!==3||
             !['reservationId','renewalId','token'].every(k=>Object.hasOwn(body,k)))throw denied();
         let id,job,hash;
-        try{id=validateId(body.reservationId);job=validateId(body.renewalId);address(source);hash=renewalHash(body.token);}
+        try{id=validateId(body.reservationId);job=validateId(body.renewalId);address(source,profile);hash=renewalHash(body.token);}
         catch{throw denied();}
         const result=await pool.query('SELECT public.mkm_renewal_poll($1::bigint,$2::inet,$3::bytea,$4::bigint) AS result',[id,source,hash,job]);
         const data=result.rows[0]?.result;

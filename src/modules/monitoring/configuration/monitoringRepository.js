@@ -7,6 +7,7 @@ const {
 } = require('../../../shared/security/credentialEncryptionService');
 
 const net = require('node:net');
+const { profileAddress } = require('../../../config/deploymentProfile');
 
 const {
     lockConfigWrite,
@@ -26,7 +27,11 @@ function validateEquipmentId(id) {
     return value;
 }
 
-function validateHost(host) {
+function validateHost(host, reservationId, profile) {
+    if (reservationId != null) {
+        try { profileAddress(profile, host); return true; }
+        catch { return false; }
+    }
     return (
         net.isIPv4(host) &&
         host.startsWith('10.10.0.') &&
@@ -41,7 +46,8 @@ async function saveSettings(
     {
         database = pool,
         encrypt = encryptPassword,
-        actor = null
+        actor = null,
+        profile = process.env.MKM_DEPLOYMENT_PROFILE ?? 'lab'
     } = {}
 ) {
     const id = validateEquipmentId(equipmentId);
@@ -124,7 +130,7 @@ async function saveSettings(
             );
         }
 
-        if (!validateHost(equipment.host)) {
+        if (!validateHost(equipment.host, equipment.provisioning_reservation_id, profile)) {
             throw Object.assign(
                 new Error(
                     'Equipamento fora da rede de monitoramento.'
@@ -327,7 +333,7 @@ async function listEnabledEquipments(equipmentId = null) {
     return result.rows;
 }
 
-async function getMonitoringCredentials(equipmentId, { database = pool, decrypt = decryptPassword } = {}) {
+async function getMonitoringCredentials(equipmentId, { database = pool, decrypt = decryptPassword, profile = process.env.MKM_DEPLOYMENT_PROFILE ?? 'lab' } = {}) {
     const id = validateEquipmentId(equipmentId);
 
     const result = await database.query(
@@ -353,7 +359,7 @@ async function getMonitoringCredentials(equipmentId, { database = pool, decrypt 
         return null;
     }
 
-    if (!validateHost(row.host)) {
+    if (!validateHost(row.host, row.provisioning_reservation_id, profile)) {
         throw new Error(
             'Endereço de monitoramento inválido.'
         );

@@ -22,7 +22,7 @@ function sameCandidate(a,b){
 }
 function createActivationService(pool,{
     decrypt=decryptPassword,createClient=credentials=>new RouterOSRestClient(credentials),
-    storeMetrics=storeResourceMetrics
+    storeMetrics=storeResourceMetrics, profile=process.env.MKM_DEPLOYMENT_PROFILE ?? 'lab'
 }={}){
     const inFlight=new Map();
     async function perform(id,actorId){
@@ -32,7 +32,7 @@ function createActivationService(pool,{
         if(!initial){const completed=await receipt(pool,id);if(completed)return completed;throw conflict('ACTIVATION_NOT_READY');}
         let identity,metrics,collectedAt;
         try{
-            address(initial.host);
+            address(initial.host,profile);
             const password=decrypt({ciphertext:initial.password_ciphertext,nonce:initial.password_nonce,authTag:initial.password_auth_tag});
             const router=createClient({host:initial.host,port:8443,username:initial.username,password,
                 transport:'isolated',equipmentId:id,activation:true,
@@ -68,7 +68,13 @@ function createActivationService(pool,{
             await client.query('SELECT reservation_id FROM provisioning_bootstrap_sessions WHERE reservation_id=$1 FOR UPDATE',[id]);
             const existing=await receipt(client,id);
             if(existing){await client.query('COMMIT');return existing;}
-            const current=await candidate(client,id,true);
+            // The primary schema grants only the scoped row-lock function, not
+            // UPDATE on bootstrap credentials, CSR or certificate metadata.
+            if(profile==='primary'){
+                const locked=await client.query('SELECT public.mkm_activation_lock_candidate($1::bigint) AS locked',[id]);
+                if(locked.rows[0]?.locked!==true)throw conflict('ACTIVATION_CHANGED');
+            }
+            const current=await candidate(client,id,profile!=='primary');
             if(!sameCandidate(initial,current)||Date.now()-Date.parse(collectedAt)>30000)throw conflict('ACTIVATION_CHANGED');
             const inserted=await client.query(
                 "INSERT INTO equipments(name,host,username,description,provisioning_reservation_id) VALUES($1,$2,'managed',$3,$4) RETURNING id::text AS id",

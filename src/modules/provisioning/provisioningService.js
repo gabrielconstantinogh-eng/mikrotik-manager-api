@@ -3,6 +3,8 @@ const {
     validatePage, issueToken, hashToken, validatePublicKey
 } = require('./provisioningValidation');
 
+const { deploymentProfile, profileAddress } = require('../../config/deploymentProfile');
+
 const PUBLIC_COLUMNS = `
     id::TEXT AS id, host(address) AS address, name, description,
     created_by::TEXT AS created_by, state,
@@ -39,7 +41,8 @@ async function audit(client, actor, action, row) {
         actor?.ipAddress ?? null]);
 }
 
-function createProvisioningService(pool) {
+function createProvisioningService(pool, { profile = process.env.MKM_DEPLOYMENT_PROFILE ?? 'lab' } = {}) {
+    const selected = deploymentProfile(profile);
     async function reserve(data, actor, { afterReserve } = {}) {
         const { name, description } = validateRequest(data);
         const userId = validateId(actor?.userId);
@@ -52,6 +55,8 @@ function createProvisioningService(pool) {
                 SELECT host(p.address) AS address
                 FROM provisioning_address_pool p
                 WHERE p.enabled
+                  AND p.address <<= $1::cidr
+                  AND masklen(p.address) = 32
                   AND NOT EXISTS (
                     SELECT 1 FROM equipments e WHERE trim(e.host) = host(p.address)
                   )
@@ -62,9 +67,10 @@ function createProvisioningService(pool) {
                 ORDER BY p.address
                 LIMIT 1
                 FOR UPDATE OF p
-            `);
+            `, [selected.prefix + '0/24']);
             if (!available.rows[0]) throw conflict('PROVISIONING_POOL_EMPTY',
                 'Nenhum endereço liberado para provisionamento.');
+            profileAddress(selected.name, available.rows[0].address);
             const result = await client.query(`
                 INSERT INTO provisioning_reservations
                     (address, name, description, created_by, token_hash, token_expires_at)

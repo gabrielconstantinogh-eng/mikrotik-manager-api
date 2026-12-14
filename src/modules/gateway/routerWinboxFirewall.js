@@ -20,9 +20,12 @@ function newWinboxPreflight() {
 
 // Same prepend-to-first-item pattern used by the homologated REST/SSH
 // provisioning generators. The bootstrap filter already exists at this point.
-function addWinboxRule(id,host) {
-    address(host);
-    return '    /ip firewall filter add chain=input action=accept in-interface=wg-mkm src-address=10.10.0.1/32 dst-address="'+host+'/32" protocol=tcp dst-port=8291 comment="'+tag(id)+'" place-before=[:pick [/ip firewall filter find] 0];';
+const {deploymentProfile}=require('../../config/deploymentProfile');
+
+function addWinboxRule(id,host,profile='lab') {
+    const {source}=deploymentProfile(profile);
+    address(host,profile);
+    return '    /ip firewall filter add chain=input action=accept in-interface=wg-mkm src-address='+source+'/32 dst-address="'+host+'/32" protocol=tcp dst-port=8291 comment="'+tag(id)+'" place-before=[:pick [/ip firewall filter find] 0];';
 }
 
 function winboxRuleGuard(hostExpr) {

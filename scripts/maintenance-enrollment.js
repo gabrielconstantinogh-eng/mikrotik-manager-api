@@ -8,10 +8,11 @@ const {createWireguardAdapter}=require('../src/modules/wireguard/wireguardAdapte
 const {validateId}=require('../src/modules/provisioning/provisioningValidation');
 const {publicKey,fingerprint}=require('../src/modules/maintenance/enrollmentContract');
 const {assertNamespace}=require('../src/modules/maintenance/maintenanceSsh');
-const {callProbe}=require('../src/modules/maintenance/enrollmentProbeProtocol');
+const {callProbe:sendProbe}=require('../src/modules/maintenance/enrollmentProbeProtocol');
 const {runOnce}=require('../src/modules/maintenance/enrollmentWorker');
 const {runKeyGc,removeFiles}=require('../src/modules/maintenance/maintenanceKeyGc');
 const exec=promisify(execFile);
+const {deploymentProfile}=require('../src/config/deploymentProfile');
 const env={PATH:'/usr/bin:/bin',HOME:'/nonexistent',LC_ALL:'C'};
 function directory(p){
  if(!path.isAbsolute(p)||path.normalize(p)!==p||!/^\/[A-Za-z0-9_./-]+$/.test(p)||p==='/')throw Error('PATH');
@@ -21,9 +22,15 @@ function file(p){const s=fs.lstatSync(p);if(!s.isFile()||s.isSymbolicLink()||s.u
 function exists(p){try{fs.lstatSync(p);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}}
 async function main(){
  if(process.env.MKM_ENROLLMENT_ENABLED!=='1'||process.getuid()!==0||process.argv.length!==2)throw Error('DISABLED');
- assertNamespace();
- const root=process.env.MKM_ENROLLMENT_KEY_DIRECTORY;directory(root);
- const gid=Number((await exec('/usr/bin/id',['-g','mkm_maintenance'],{env,timeout:3000})).stdout.trim());
+ const explicit=process.env.MKM_DEPLOYMENT_PROFILE;
+ const profile=deploymentProfile(explicit ?? 'lab');
+ if(explicit===undefined&&process.env.MKM_ENROLLMENT_DB_NAME==='mikrotik_manager')throw Error('PROFILE_REQUIRED');
+ assertNamespace(undefined,profile.name);
+ const callProbe=input=>sendProbe(input,{profile:profile.name});
+ const root=process.env.MKM_ENROLLMENT_KEY_DIRECTORY;
+ if(profile.name==='primary'&&root!==profile.maintenanceKeys)throw Error('PATH');
+ directory(root);
+ const gid=Number((await exec('/usr/bin/id',['-g',profile.maintenanceRole],{env,timeout:3000})).stdout.trim());
  if(!Number.isInteger(gid)||gid<1)throw Error('ACCOUNT');
  const generate=args=>exec('/usr/bin/ssh-keygen',args,{env,timeout:15000,maxBuffer:16384});
  const target=id=>{validateId(id);return path.join(root,id);};
@@ -60,13 +67,13 @@ async function main(){
   if(typeof identity!=='string'||!/^[^\x00-\x1f\x7f]{1,255}$/.test(identity)||!identity.trim())throw Error('IDENTITY');
   return {pin,identity};
  }
- const wg=createWireguardAdapter({name:'mkm-hub',hubPublicKey:process.env.MKM_ENROLLMENT_HUB_PUBLIC_KEY});
- const client=new Client({...agentDatabaseConfig({WIREGUARD_AGENT_DB_SOCKET:'/run/postgresql',WIREGUARD_AGENT_DB_NAME:process.env.MKM_ENROLLMENT_DB_NAME,WIREGUARD_AGENT_DB_PORT:process.env.MKM_ENROLLMENT_DB_PORT}),user:'mkm_enrollment_worker',statement_timeout:8000});
+ const wg=createWireguardAdapter({name:profile.hub,profile:explicit,hubPublicKey:process.env.MKM_ENROLLMENT_HUB_PUBLIC_KEY});
+ const client=new Client({...agentDatabaseConfig({MKM_DEPLOYMENT_PROFILE:explicit,WIREGUARD_AGENT_DB_SOCKET:'/run/postgresql',WIREGUARD_AGENT_DB_NAME:process.env.MKM_ENROLLMENT_DB_NAME,WIREGUARD_AGENT_DB_PORT:process.env.MKM_ENROLLMENT_DB_PORT}),user:profile.enrollmentRole,statement_timeout:8000});
  await client.connect();try{
-  const status=await runOnce(client,{inspect:wg.inspect,ensureKey,probe,onRetry:e=>console.error(JSON.stringify({event:'enrollment_retry',...e}))});
+  const status=await runOnce(client,{profile:profile.name,inspect:wg.inspect,ensureKey,probe,onRetry:e=>console.error(JSON.stringify({event:'enrollment_retry',...e}))});
   console.log(JSON.stringify({status}));
   if(status==='idle'&&process.env.MKM_ENROLLMENT_GC_ENABLED==='1'){
-   const gc=await runKeyGc(client,{inspect:wg.inspect,remove:job=>removeFiles(root,job,{gid,derive:id=>callProbe({op:'derive',id}),fingerprint}),onDeferred:e=>console.error(JSON.stringify({event:'maintenance_key_gc_deferred',...e}))});
+   const gc=await runKeyGc(client,{profile:profile.name,inspect:wg.inspect,remove:job=>removeFiles(root,job,{profile:profile.name,gid,derive:id=>callProbe({op:'derive',id}),fingerprint}),onDeferred:e=>console.error(JSON.stringify({event:'maintenance_key_gc_deferred',...e}))});
    console.log(JSON.stringify({keyGc:gc}));
   }
  }finally{await client.end();}

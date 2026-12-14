@@ -11,6 +11,7 @@ const {canonicalCsr,fingerprint}=require('../certificates/certificateSigner');
 const {loadSshFiles,buildIdentityArgs,assertNamespace}=require('./maintenanceSsh');
 const {parseCsr,marker}=require('./maintenanceCertificateProbe');
 const execute=promisify(execFile);
+const {deploymentProfile}=require('../../config/deploymentProfile');
 const TARGET='SELECT public.mkm_maintenance_target($1::bigint) AS result';
 const BRIDGE='SELECT public.mkm_maintenance_renewal($1::bigint,$2::bigint,$3::text,$4::text) AS result';
 const fp=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
@@ -31,7 +32,7 @@ function validateLeaf(p,ca){
  if(c.ca||fingerprint(c)!==p.fingerprint||!c.checkIP(p.host)||!c.checkIssued(ca)||!c.verify(ca.publicKey)||Date.parse(c.validFrom)>Date.now()||Date.parse(c.validTo)<=Date.now())fail('INVALID_RENEWAL_LEAF');
 }
 function buildCommand(op,p){
- validateId(p.id);validateId(p.job);address(p.host);
+ validateId(p.id);validateId(p.job);address(p.host,p.profile ?? 'lab');
  if(!fp(p.old)||! /^[a-f0-9]{64}$/.test(p.pass))fail('INVALID_RENEWAL_PARAMS');
  const n=`mkm-renewal-${p.id}-${p.job}`,t=n+'-request';
  // Fixed global request names are used only during creation. Store per-job files in flash if present.
@@ -65,18 +66,19 @@ function journalStore(root){
   }finally{if(fd!==undefined)fs.closeSync(fd);fs.rmSync(tmp,{force:true});}}
  return {read,save};
 }
-function createMaintenanceRenewal(pool,{enabled=false,switchEnabled=false,keyDirectory,stateDirectory,ca,checkNamespace=assertNamespace,loadFiles=loadSshFiles,run=execute,store}={}){
+function createMaintenanceRenewal(pool,{enabled=false,switchEnabled=false,keyDirectory,stateDirectory,ca,profile='lab',checkNamespace=()=>assertNamespace(undefined,profile),loadFiles=loadSshFiles,run=execute,store}={}){
  async function step(id){
   if(enabled!==true)return {status:'disabled'};
+  if(profile==='primary'&&(keyDirectory!==deploymentProfile(profile).maintenanceKeys||stateDirectory!==deploymentProfile(profile).maintenanceState))fail('INVALID_MAINTENANCE_PATH');
   validateId(id);checkNamespace();
   const target=async()=> (await pool.query(TARGET,[id])).rows[0]?.result;
   const first=await target();if(!first)return {status:'denied'};
   if(first.reservation_id!==id||!/^SHA256:[A-Za-z0-9+/]{43}$/.test(first.host_fingerprint))fail('INVALID_TARGET');
-  validateId(first.equipment_id);address(first.host);
+  validateId(first.equipment_id);address(first.host,profile);
   const bridge=async(job=null,csr=null)=>validateJob((await pool.query(BRIDGE,[id,job,csr,csr===null?null:digest(csr)])).rows[0]?.result);
   let v=await bridge();if(['idle','rejected'].includes(v.status))return {status:v.status,...(v.id?{renewalId:v.id}:{})};
   if(v.status==='csr_conflict')fail('CSR_CONFLICT');
-  const job=v.id,old=v.previous_fingerprint,files=loadFiles(keyDirectory,id,first.host,first.host_fingerprint);
+  const job=v.id,old=v.previous_fingerprint,files=loadFiles(keyDirectory,id,first.host,first.host_fingerprint,profile);
   const journal=store??journalStore(stateDirectory);
   let local=journal.read(id,job);
   const binding={id,job,host:first.host,pin:first.host_fingerprint,old};
@@ -86,10 +88,10 @@ function createMaintenanceRenewal(pool,{enabled=false,switchEnabled=false,keyDir
   async function call(op,expected){
    const current=await target();if(!current||['reservation_id','equipment_id','host','host_fingerprint'].some(k=>first[k]!==current[k]))fail('TARGET_CHANGED');
    const fresh=await bridge(job);if(fresh.id!==job||fresh.previous_fingerprint!==old||fresh.status!==expected.status||fresh.csr_hash!==expected.csr_hash||fresh.fingerprint!==expected.fingerprint)fail('JOB_CHANGED');
-   const command=buildCommand(op,{...binding,pass:local.pass,certificate:expected.certificate,fingerprint:expected.fingerprint});
+   const command=buildCommand(op,{...binding,profile,pass:local.pass,certificate:expected.certificate,fingerprint:expected.fingerprint});
    if(/[\r\n%]/.test(command))fail('INVALID_COMMAND');
    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mkm-renew-ssh-'));
-   try{const config=path.join(dir,'ssh_config');fs.writeFileSync(config,'Host *\n    RemoteCommand '+command+'\n',{mode:0o600});const args=buildIdentityArgs(first.host,files);args[1]=config;args.pop();
+   try{const config=path.join(dir,'ssh_config');fs.writeFileSync(config,'Host *\n    RemoteCommand '+command+'\n',{mode:0o600});const args=buildIdentityArgs(first.host,files,profile);args[1]=config;args.pop();
     return (await run('/usr/bin/ssh',args,{timeout:45000,maxBuffer:32768,encoding:'utf8',env})).stdout;
    }catch{fail('RENEWAL_SSH_FAILED');}finally{fs.rmSync(dir,{recursive:true,force:true});}
   }

@@ -13,7 +13,7 @@ function issueRenewalCredential(){
     return {token,hash:renewalHash(token)};
 }
 function denied(){return new ProvisioningError(403,'RENEWAL_DENIED','Renovação não autorizada.');}
-function createRenewalRequests(pool,{enabled=false}={}){
+function createRenewalRequests(pool,{enabled=false,profile='lab'}={}){
     async function request(body,source,submit){
         if(enabled!==true)throw denied();
         const keys=submit?['reservationId','token','renewalId','csr']:['reservationId','token'];
@@ -22,7 +22,7 @@ function createRenewalRequests(pool,{enabled=false}={}){
         let id,hash,job=null,csr=null,digest=null;
         try{
             id=validateId(body.reservationId);
-            address(source);
+            address(source,profile);
             hash=renewalHash(body.token);
             if(submit)job=validateId(body.renewalId);
         }catch{throw denied();}

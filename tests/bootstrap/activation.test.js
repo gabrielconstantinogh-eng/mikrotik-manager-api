@@ -7,9 +7,9 @@ const {parseRequest}=require('../../src/integrations/routeros/monitorTunnel');
 const {createAuthorization}=require('../../src/modules/wireguard/monitorBroker');
 const routes=require('../../src/modules/bootstrap/bootstrapRoutes');
 const {bootstrapConfig}=require('../../src/modules/bootstrap/routerScript');
-function fixture({ready=true,changed=false,identity={name:'lab'},resources={'cpu-load':'7','uptime':'1h'},error,failStore=false}={}){
+function fixture({ready=true,changed=false,identity={name:'lab'},resources={'cpu-load':'7','uptime':'1h'},error,failStore=false,profile='lab',locked=true}={}){
     const calls=[],fingerprint='a'.repeat(64);
-    const row={name:'reserved',description:'lab',host:'10.10.0.4',username:'mkm-monitor',
+    const row={name:'reserved',description:'lab',host:profile==='primary'?'10.11.0.4':'10.10.0.4',username:'mkm-monitor',
         password_ciphertext:Buffer.alloc(43,1),password_nonce:Buffer.alloc(12,2),password_auth_tag:Buffer.alloc(16,3),
         certificate_id:'8',fingerprint_sha256:fingerprint};
     let inTx=false,committed=null,receipt=null,probes=0;
@@ -17,6 +17,7 @@ function fixture({ready=true,changed=false,identity={name:'lab'},resources={'cpu
         calls.push({sql,args});
         if(sql.startsWith('SELECT a.reservation_id'))return {rows:(inTx?receipt||committed:committed)?[inTx?receipt||committed:committed]:[]};
         if(sql.startsWith('SELECT r.name'))return {rows:ready?[inTx&&changed?{...row,fingerprint_sha256:'b'.repeat(64)}:row]:[]};
+        if(sql.includes('mkm_activation_lock_candidate')){assert.equal(inTx,true);return {rows:[{locked}]};}
         if(sql.startsWith('BEGIN'))inTx=true;
         if(sql.startsWith('INSERT INTO equipments'))return {rows:[{id:'99'}]};
         if(sql.startsWith('INSERT INTO provisioning_activations'))receipt={reservation_id:args[0],equipment_id:args[1],identity:args[3],first_collected_at:args[4],activated_at:args[4]};
@@ -25,6 +26,7 @@ function fixture({ready=true,changed=false,identity={name:'lab'},resources={'cpu
         return {rows:[]};
     };
     const service=createActivationService({query,connect:async()=>({query,release(){}})},{
+        profile,
         decrypt:encrypted=>{assert.deepEqual(encrypted.ciphertext,row.password_ciphertext);return 'secret';},
         createClient:credentials=>{
             assert.equal(credentials.transport,'isolated');assert.equal(credentials.activation,true);
@@ -119,4 +121,20 @@ test('Rota de ativação exige sessão e operador, flag explícita, e não aceit
     const ok=await ask(app,'1');
     assert.equal(ok.statusCode,200);assert.equal(ok.json().equipment_id,'99');assert.equal(ok.headers['cache-control'],'no-store');
     assert.equal(calls,1);
+});
+
+test('Primary locks via restricted function before rechecking candidate; no direct SHARE',async()=>{
+    const f=fixture({profile:'primary'});
+    assert.equal((await f.service.activate('42','1')).status,'active');
+    const lock=f.calls.findIndex(x=>x.sql.includes('mkm_activation_lock_candidate'));
+    assert.ok(lock>0);
+    assert.deepEqual(f.calls[lock].args,['42']);
+    assert.match(f.calls[lock+1].sql,/^SELECT r.name/);
+    assert.ok(!f.calls.some(x=>x.sql.includes('FOR SHARE OF')));
+    for(const options of [{locked:false},{changed:true}]){
+        const g=fixture({profile:'primary',...options});
+        await assert.rejects(g.service.activate('42','1'),{code:'ACTIVATION_CHANGED'});
+        assert.equal(g.calls.at(-1).sql,'ROLLBACK');
+        assert.ok(!g.calls.some(x=>x.sql.startsWith('INSERT INTO equipments')));
+    }
 });

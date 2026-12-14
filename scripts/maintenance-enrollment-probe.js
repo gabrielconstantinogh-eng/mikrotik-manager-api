@@ -5,11 +5,12 @@ const {publicKey,fingerprint}=require('../src/modules/maintenance/enrollmentCont
 const {buildIdentityArgs,loadSshFiles,assertNamespace}=require('../src/modules/maintenance/maintenanceSsh');
 const {requestShape,readFrame}=require('../src/modules/maintenance/enrollmentProbeProtocol');
 const exec=promisify(execFile);
+const {deploymentProfile}=require('../src/config/deploymentProfile');
 const env={PATH:'/usr/bin:/bin',HOME:'/nonexistent',LC_ALL:'C'};
-function requireUnprivileged(){
+function requireUnprivileged(profile){
  const s=fs.readFileSync('/proc/self/status','utf8');
  if(process.getuid()===0||process.geteuid()===0||!/^NoNewPrivs:\s+1$/m.test(s)||!['CapInh','CapPrm','CapEff','CapBnd','CapAmb'].every(n=>new RegExp('^'+n+':\\s+0+$','m').test(s)))throw Error('PROBE_PRIVILEGES');
- assertNamespace();
+ assertNamespace(undefined,profile);
 }
 function keyPath(root,id){
  if(typeof root!=='string'||!path.isAbsolute(root)||path.normalize(root)!==root||root==='/')throw Error('PROBE_PATH');
@@ -20,9 +21,11 @@ function keyPath(root,id){
  return check(path.join(dir,'id_ed25519'));
 }
 async function main(){
- requireUnprivileged();
- const req=requestShape(await readFrame(process.stdin,1024));process.stdin.pause();
+ const profile=deploymentProfile(process.env.MKM_DEPLOYMENT_PROFILE ?? 'lab');
+ requireUnprivileged(profile.name);
+ const req=requestShape(await readFrame(process.stdin,1024),profile.name);process.stdin.pause();
  const root=process.env.MKM_ENROLLMENT_KEY_DIRECTORY;
+ if(profile.name==='primary'&&root!==profile.maintenanceKeys)throw Error('PROBE_PATH');
  const key=keyPath(root,req.id);
  const run=async(cmd,args)=>(await exec(cmd,args,{env,timeout:14000,maxBuffer:16384})).stdout;
  if(req.op==='derive')return publicKey(await run('/usr/bin/ssh-keygen',['-y','-f',key]));
@@ -30,8 +33,8 @@ async function main(){
   const lines=(await run('/usr/bin/ssh-keyscan',['-4','-T','5','-t','rsa','-p','22',req.host])).split(/\r?\n/).filter(x=>x&&!x.startsWith('#'));
   if(lines.length!==1)throw Error('PROBE_HOST_KEY');fingerprint(lines[0],req.host);return lines[0];
  }
- const files=loadSshFiles(root,req.id,req.host,req.pin);
- const out=await run('/usr/bin/ssh',buildIdentityArgs(req.host,files));
+ const files=loadSshFiles(root,req.id,req.host,req.pin,profile.name);
+ const out=await run('/usr/bin/ssh',buildIdentityArgs(req.host,files,profile.name));
  if(!/^[^\x00-\x1f\x7f]{1,255}\r?\n?$/.test(out)||!out.trim())throw Error('PROBE_IDENTITY');return out.trim();
 }
 function reply(value,code){process.stdout.write(JSON.stringify(value)+'\n',()=>process.exit(code));}

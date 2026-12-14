@@ -1,13 +1,16 @@
 const {validateId,hashToken,validatePublicKey}=require('../provisioning/provisioningValidation');
 const {address}=require('../wireguard/wireguardAdapter');
 
+const {deploymentProfile}=require('../../config/deploymentProfile');
+
 // Experimental RSC for one explicitly authorized job. No persistent script source,
 // no scheduler, no switch of www-ssl. Never log the returned RSC.
-function generateRenewalStageScript({reservationId,renewalId,host,token,keyPassphrase,hubPublicKey,previousFingerprint}) {
-    validateId(reservationId);validateId(renewalId);address(host);
+function generateRenewalStageScript({reservationId,renewalId,host,token,keyPassphrase,hubPublicKey,previousFingerprint,profile='lab'}) {
+    validateId(reservationId);validateId(renewalId);address(host,profile);
     hashToken(token);hashToken(keyPassphrase);validatePublicKey(hubPublicKey);
     if(token===keyPassphrase||typeof previousFingerprint!=='string'||!/^[a-f0-9]{64}$/.test(previousFingerprint))
         throw Error('INVALID_RENEWAL_STAGE_CONFIG');
+    const {source}=deploymentProfile(profile);
     const tag=`mkm-renewal-${reservationId}`;
     const base=`${tag}-${renewalId}`;
     return `# MKM - EXPERIMENTAL: staging de um unico certificado, sem troca REST.
@@ -31,19 +34,19 @@ function generateRenewalStageScript({reservationId,renewalId,host,token,keyPassp
     :local mkLeafFile ($mkPrefix . $mkName . ".crt");
     :local mkState "";
     :local mkGuardIds [/ip firewall filter find where chain=output];
-    :local mkGuardId [/ip firewall filter find where comment=$mkGuard and chain=output and action=drop and disabled=no and protocol=tcp and dst-address="10.10.0.1/32" and dst-port=8788 and out-interface="!wg-mkm"];
+    :local mkGuardId [/ip firewall filter find where comment=$mkGuard and chain=output and action=drop and disabled=no and protocol=tcp and dst-address="${source}/32" and dst-port=8788 and out-interface="!wg-mkm"];
     :if (([:len $mkGuardId] != 1) || ([:len $mkGuardIds] = 0)) do={ :error "MKM: protecao de saida ausente"; };
     :if ([:pick $mkGuardIds 0] != [:pick $mkGuardId 0]) do={ :error "MKM: protecao de saida fora de ordem"; };
     :if ([:len [/interface wireguard find where name="wg-mkm" and disabled=no]] != 1) do={ :error "MKM: tunel indisponivel"; };
     :if ([:len [/interface wireguard peers find where interface="wg-mkm"]] != 1) do={ :error "MKM: peer inesperado"; };
-    :if ([:len [/interface wireguard peers find where interface="wg-mkm" and public-key=$mkPeerKey and allowed-address="10.10.0.1/32" and disabled=no]] != 1) do={ :error "MKM: peer incorreto"; };
+    :if ([:len [/interface wireguard peers find where interface="wg-mkm" and public-key=$mkPeerKey and allowed-address="${source}/32" and disabled=no]] != 1) do={ :error "MKM: peer incorreto"; };
     :if ([:len [/ip address find where interface="wg-mkm" and address=($mkHost . "/32") and disabled=no]] != 1) do={ :error "MKM: endereco inesperado"; };
     :if (([/ip service get www disabled] = false) || ([/ip service get www-ssl disabled] = true) || ([/ip service get www-ssl port] != 8443)) do={ :error "MKM: REST fora do perfil gerenciado"; };
     :local mkOldName [/ip service get www-ssl certificate];
     :if ([:len [/certificate find where name=$mkOldName and fingerprint=$mkOldFingerprint and private-key=yes]] != 1) do={ :error "MKM: certificado ativo inesperado"; };
     :if ($mkOldName = $mkName) do={ :error "MKM: candidato ja selecionado"; };
     :local mkPost do={
-        :local mkFetch [/tool fetch url=("http://10.10.0.1:8788/renewal/" . $1) src-address=$2 http-method=post http-header-field="Content-Type:application/json" http-data=$3 http-max-redirect-count=0 idle-timeout=5s output=user as-value];
+        :local mkFetch [/tool fetch url=("http://${source}:8788/renewal/" . $1) src-address=$2 http-method=post http-header-field="Content-Type:application/json" http-data=$3 http-max-redirect-count=0 idle-timeout=5s output=user as-value];
         :return [:deserialize from=json value=($mkFetch->"data")];
     };
     :local mkDiscoveryBody [:serialize to=json options=json.no-string-conversion value={"reservationId"=$mkId;"token"=$mkToken}];
@@ -122,17 +125,18 @@ function generateRenewalStageScript({reservationId,renewalId,host,token,keyPassp
 
 // Separate, secret-free opt-in transport setup. No change to existing services or
 // firewall rules. Caller must review order, routes and exact match on RouterOS.
-function generateRenewalTransportScript({reservationId,host,hubPublicKey}) {
-    validateId(reservationId);address(host);validatePublicKey(hubPublicKey);
+function generateRenewalTransportScript({reservationId,host,hubPublicKey,profile='lab'}) {
+    validateId(reservationId);address(host,profile);validatePublicKey(hubPublicKey);
+    const {source}=deploymentProfile(profile);
     const tag=`mkm-renewal-${reservationId}`;
     return `# MKM - transporte de renovacao, somente laboratorio autorizado
 {
-    :if ([:len [/interface wireguard peers find where interface="wg-mkm" and public-key="${hubPublicKey}" and allowed-address="10.10.0.1/32" and disabled=no]] != 1) do={ :error "MKM: peer inesperado"; };
+    :if ([:len [/interface wireguard peers find where interface="wg-mkm" and public-key="${hubPublicKey}" and allowed-address="${source}/32" and disabled=no]] != 1) do={ :error "MKM: peer inesperado"; };
     :if ([:len [/ip address find where interface="wg-mkm" and address="${host}/32" and disabled=no]] != 1) do={ :error "MKM: endereco inesperado"; };
     :if ([:len [/ip firewall filter find where comment="${tag}-egress" or comment="${tag}-reply"]] != 0) do={ :error "MKM: regras existentes; revisar"; };
     :if ([:len [/ip firewall filter find]] = 0) do={ :error "MKM: firewall nao provisionado"; };
-    /ip firewall filter add chain=output action=drop dst-address=10.10.0.1/32 protocol=tcp dst-port=8788 out-interface=!wg-mkm comment="${tag}-egress" place-before=[:pick [/ip firewall filter find] 0];
-    /ip firewall filter add chain=input action=accept in-interface=wg-mkm src-address=10.10.0.1/32 dst-address="${host}/32" protocol=tcp src-port=8788 connection-state=established comment="${tag}-reply" place-before=[:pick [/ip firewall filter find] 0];
+    /ip firewall filter add chain=output action=drop dst-address=${source}/32 protocol=tcp dst-port=8788 out-interface=!wg-mkm comment="${tag}-egress" place-before=[:pick [/ip firewall filter find] 0];
+    /ip firewall filter add chain=input action=accept in-interface=wg-mkm src-address=${source}/32 dst-address="${host}/32" protocol=tcp src-port=8788 connection-state=established comment="${tag}-reply" place-before=[:pick [/ip firewall filter find] 0];
     :put "MKM: protecao de transporte criada; validar antes de enviar credenciais";
 }
 `;

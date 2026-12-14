@@ -435,3 +435,34 @@ test('Executa rollback quando falha a gravação das configurações', async t =
         false
     );
 });
+
+test('Managed monitoring credentials respect the selected deployment profile', async () => {
+    const { getMonitoringCredentials } = require('../../../src/modules/monitoring/configuration/monitoringRepository');
+    for (const [profile, host, reservation, allowed] of [
+        ['primary', '10.11.0.4', '1', true],
+        ['primary', '10.10.0.4', '1', false],
+        ['lab', '10.10.0.4', '1', true],
+        ['lab', '10.11.0.4', '1', false],
+        ['primary', '10.11.0.3', '1', false],
+        ['primary', '10.11.0.4', null, false],
+        ['primary', '10.10.0.2', null, true]
+    ]) {
+        let decrypted = false;
+        const dependencies = {
+            profile,
+            database: { async query() { return { rows: [{
+                host, provisioning_reservation_id: reservation, rest_port: 8443,
+                username: 'mkm-monitor'
+            }] }; } },
+            decrypt() { decrypted = true; return 'synthetic-password'; }
+        };
+        if (allowed) {
+            const result = await getMonitoringCredentials('42', dependencies);
+            assert.equal(result.host, host);
+            assert.equal(result.transport, reservation ? 'isolated' : undefined);
+        } else {
+            await assert.rejects(getMonitoringCredentials('42', dependencies), /Endereço de monitoramento inválido/);
+        }
+        assert.equal(decrypted, allowed);
+    }
+});

@@ -6,18 +6,19 @@ const { address, key } = require('../wireguard/wireguardAdapter');
 
 const SOCKET = '/run/mkm-gateway-guard.sock';
 const MAX_FRAME = 128;
+const {deploymentProfile}=require('../../config/deploymentProfile');
 
-function encodeRequest(target) {
-    return 'MKM-GUARD1 ' + address(target?.host) + ' ' + key(target?.wgPublicKey) + '\n';
+function encodeRequest(target, profile='lab') {
+    return 'MKM-GUARD1 ' + address(target?.host,profile) + ' ' + key(target?.wgPublicKey) + '\n';
 }
 
-function parseRequest(frame) {
+function parseRequest(frame, profile='lab') {
     if (!Buffer.isBuffer(frame) || frame.length > MAX_FRAME || frame.some(b => b > 127)) {
         throw Error('GUARD_FRAME');
     }
-    const m = /^MKM-GUARD1 (10\.10\.0\.[0-9]{1,3}) ([A-Za-z0-9+/]{43}=)\n$/.exec(frame.toString('ascii'));
+    const m = /^MKM-GUARD1 ([0-9.]{7,15}) ([A-Za-z0-9+/]{43}=)\n$/.exec(frame.toString('ascii'));
     if (!m || m[0].length !== frame.length) throw Error('GUARD_FRAME');
-    return { host: address(m[1]), wgPublicKey: key(m[2]) };
+    return { host: address(m[1],profile), wgPublicKey: key(m[2]) };
 }
 
 // One request per connection. Bound memory and duration, including clients
@@ -63,14 +64,14 @@ function assertSocket(path = SOCKET, { stat = lstatSync, gid = process.getgid() 
 
 // Only the trusted transport group can connect to the root-owned socket.
 // The kernel guard returns a single boolean; it never sends peer lists.
-function createGuardClient({ socketPath = SOCKET, timeoutMs = 2200,
+function createGuardClient({ profile='lab', socketPath = deploymentProfile(profile).guardSocket, timeoutMs = 2200,
     checkSocket = assertSocket, connect = net.createConnection } = {}) {
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 5000) throw Error('GUARD_TIMEOUT');
     return {
         async verifyPeer(target) {
             let socket;
             try {
-                const frame = encodeRequest(target);
+                const frame = encodeRequest(target,profile);
                 checkSocket(socketPath);
                 socket = connect(socketPath);
                 socket.on('error', () => {});
@@ -83,9 +84,9 @@ function createGuardClient({ socketPath = SOCKET, timeoutMs = 2200,
     };
 }
 
-async function serveGuard(input, verifyPeer) {
+async function serveGuard(input, verifyPeer, profile='lab') {
     try {
-        const target = parseRequest(await readFrame(input));
+        const target = parseRequest(await readFrame(input),profile);
         input.pause();
         return await verifyPeer(target) === true ? 'OK\n' : 'DENIED\n';
     } catch { return 'DENIED\n'; }

@@ -12,11 +12,11 @@ async function storeMonitorCredential(client,id,encrypted){
     await client.query("INSERT INTO provisioning_bootstrap_credentials(reservation_id,username,password_ciphertext,password_nonce,password_auth_tag) VALUES($1,'mkm-monitor',$2,$3,$4)",
         [id,encrypted.ciphertext,encrypted.nonce,encrypted.authTag]);
 }
-function createDeliveryService(pool){
+function createDeliveryService(pool,{profile=process.env.MKM_DEPLOYMENT_PROFILE ?? 'lab'}={}){
     async function request({id,proofToken,csr,fingerprint},source,report=false){
         validateId(id);
         const hash=hashToken(proofToken);
-        try{address(source);}catch{throw new ProvisioningError(403,'BOOTSTRAP_DENIED','Ativação não autorizada.');}
+        try{address(source,profile);}catch{throw new ProvisioningError(403,'BOOTSTRAP_DENIED','Ativação não autorizada.');}
         let normalized=null,digest=null;
         if(report){
             if(typeof fingerprint!=='string'||!/^[a-f0-9]{64}$/.test(fingerprint))throw new ProvisioningError(400,'INVALID_FINGERPRINT','Fingerprint inválido.');

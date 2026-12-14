@@ -1,3 +1,187 @@
+# MikroTik Manager API — arquitetura, operação e histórico
+
+**Marco estável: 13/12/2026 — Etapa 11, ambiente principal homologado.**
+
+> Este índice e as seções seguintes descrevem o estado atual. O histórico integral anterior foi mantido mais abaixo para rastreabilidade; comandos, flags, endereços e resultados históricos NÃO devem ser executados como procedimentos atuais. Os documentos específicos em docs/ continuam sendo referências de desenvolvimento, não instruções indiscriminadas de produção.
+
+## Estado homologado
+
+| Componente | Referência |
+|---|---|
+| API executada na VPS | `a9782b2a9181cf9859fd0d3ded021843d2b7c0dc` |
+| Electron homologado | `6c86d52a6ef437e039339968dc867cfe8d93958a` |
+| PostgreSQL principal | migrations 001–038 |
+| Ambiente | Ubuntu 24.04, Node 26.13.1, npm 11.20.0 |
+| Hardware | hEX lite, RouterOS 7.22.2; estação Linux Mint |
+| Regressão API | 547 casos, 539 aprovados, 8 opt-in não executados, zero falhas |
+| Regressão Electron | 100 aprovados, zero falhas |
+| npm audit API | zero vulnerabilidades reportadas em 13/12/2026 |
+
+A implantação interna foi homologada; não é certificação de segurança, SLA, produto multi-tenant ou lançamento comercial. O commit executável acima permanece a referência da release mesmo após commits exclusivamente documentais.
+
+## Arquitetura atual
+
+```mermaid
+flowchart TD
+ E[Electron Main / HTTPS JWT] --> N[Nginx]
+ N --> A[Fastify / loopback]
+ A --> D[(PostgreSQL)]
+ M[Monitoring Engine] --> D
+ R[Retention Engine] --> D
+ A -->|socket Unix / ticket| G[Gateway broker + guard]
+ M -->|socket Unix| T[Monitor transport]
+ G -->|WireGuard / WinBox ou SSH| H[RouterOS]
+ T -->|REST TLS / 8443| H
+ W[WireGuard Agent] --> D
+ C[Certificate Manager] --> D
+ S[Maintenance SSH] --> H
+ V[Renewal verifier] --> T
+ V --> D
+```
+
+Desktop não acessa diretamente PostgreSQL. O Nginx termina TLS externo (Certbot/Let's Encrypt) e encaminha à API em 127.0.0.1:3000. O certificado REST interno do roteador é distinto do certificado público da API. A coleta central não depende do Electron aberto. Gateway administrativo usa tickets de uso único, broker isolado, guarda de kernel e autenticação humana nativa; a API não recebe a chave CA privada nem chaves privadas SSH de manutenção.
+
+## Ambiente principal versus laboratório
+
+| Item | Principal | Laboratório |
+|---|---|---|
+| Banco | mikrotik_manager / 5432 | mkm_routeros_lab / 55432 |
+| Namespace | mkm-primary-vpn | mkm-vpn |
+| Hub | mkm-primary | mkm-hub |
+| Rede de gestão | 10.11.0.0/24 | 10.10.0.0/24 |
+| Hub IP | 10.11.0.1 | 10.10.0.1 |
+| UDP WireGuard | 51822 | 51821 |
+
+Pool explícito de endereços .4–.254; não preencher automaticamente o pool nem reutilizar IP antes de confirmar isolamento. Não modificar o laboratório ou VPN corporativa para promover o principal.
+
+## Implantação e serviços
+
+Runtime versionado root-owned em /opt/mkm-primary-release-a9782b2a9181, acessado por /opt/mkm-primary-runtime (link). O checkout histórico /opt/mikrotik-manager/api mantém a configuração privada da API, não é o runtime ativo. Unidades principais: mikrotik-api.service, mikrotik-monitor.service, mikrotik-retention.timer, mkm-primary-runtime.target, mkm-primary-hub.service, transportes REST, bootstrap, renovação e sockets broker/guard. Workers e timers globais cuidam de peers, emissão, renovação, matrícula, manutenção e desprovisionamento. Target e dependências de boot foram configurados e validados após reboot na release anterior; a release atual foi promovida e validada sem novo reboot.
+
+Nginx: claim de bootstrap deve encaminhar para API principal, POST restrito, limite de corpo e logs de acesso desabilitados nesse endpoint; /gateway/stream precisa de upgrade WebSocket, HTTP/1.1, sem buffering e sem access log. Não reusar configuração histórica que aponta claim para laboratório. UFW permite UDP 51822 além do HTTPS/ACME necessário. Não expor 3000, PostgreSQL ou SSH/WinBox dos roteadores na internet.
+
+## Provisionamento e ciclo de vida
+
+Reserva autorizada -> script RSC confidencial -> claim HTTPS de uso único -> chave WireGuard gerada no roteador -> prova de túnel -> CSR local -> assinatura CA -> REST restrito -> verificação TLS/REST independente -> ativação transacional com primeira coleta -> matrícula SSH de manutenção. Desprovisionamento é assíncrono e exige confirmação de isolamento; arquivamento conserva histórico, purga remove dados operacionais e permite reutilização apenas quando seguro. Recibos e tombstones permanecem. Limpeza RouterOS é opcional e não restaura toda a configuração; descartar scripts confidenciais após uso. Expurgo de arquivos não garante apagamento de backups.
+
+Migrations 009–015 estabelecem reserva, agente, transporte, certificados, bootstrap e ativação; 016–024 cobrem renovação e manutenção; 025–029 ciclo de vida, adoção, desprovisionamento, matrícula e expurgo; 030–034 gateway, cercas, recuperação, pin SSH e aposentadoria de senhas humanas; 035–036 perfil principal; 037 autorização excepcional de renovação antecipada; 038 função de bloqueio restrita na ativação.
+
+## Segurança e matriz de autoridade
+
+| Identidade / componente | Responsabilidade |
+|---|---|
+| mkm_primary_owner (NOLOGIN) | propriedade do banco e objetos |
+| mikrotik_manager | allowlist combinada API, monitor e retenção |
+| mkm_primary_wg_agent | reconciliação de peers |
+| mkm_primary_proof / mkm_primary_cert_renewal | listeners privados |
+| mkm_primary_cert_manager | assinatura CA e planejamento |
+| mkm_primary_monitor_transport | autorização/transporte REST |
+| mkm_primary_maintenance | manutenção SSH |
+| mkm_primary_enrollment | matrícula e expurgo |
+| mkm_primary_renewal_verify -> mkm_primary_cert_verifier | confirmação independente via SET ROLE |
+| mkm_primary_transport | gateway administrativo |
+| mkm_primary_decommission | ciclo de vida |
+| guard Linux separado | operações de kernel limitadas |
+
+Autenticação peer local para contas técnicas, sem acesso TCP ou outros bancos; owner não autentica. ACLs em deploy/stable/ e migrations. Migration 038 elimina UPDATE(username) nas credenciais bootstrap e UPDATE(created_at) nas CSR e certificados, substituídos pela função SECURITY DEFINER mkm_activation_lock_candidate(bigint), sem retorno de segredos ou mutação. A API mantém os locks transacionais e revalida o candidato. O arquivo primary-api-grants.sql ainda representa a fase de compatibilidade anterior à 038; não reaplicá-lo isoladamente depois da 038. Não conceder GRANT ALL.
+
+AES-256-GCM protege credenciais técnicas; JWT e sessões revogáveis protegem acesso. Não armazenar senhas humanas RouterOS no inventário. CA privada, chaves SSH e chave do hub têm acessos separados. O verificador necessita da chave AES atual; configure somente via utilitário root-only, sem compartilhar o .env completo:
+
+```bash
+node /opt/mkm-primary-runtime/deploy/stable/configure-primary-verifier.js CHECK
+```
+
+CONFIGURE é operação explícita para instalação ausente; valida divergências e permissões, não gira a chave. Arquivo de destino root:root 0600 em /etc/mikrotik-manager/primary/services/renewal-verifier.env. Nunca publicar segredos. A separação de chaves por finalidade e de logins API/monitor/retenção permanece pendente.
+
+## Renovação TLS em ambiente principal — 13/12/2026
+
+Certificados REST de 90 dias; planejamento normal quando restam até 30 dias. Migration 037 permite autorização excepcional por DBA para reserva e certificado específicos, auditada, sem alteração de relógios ou validade. Workers geram CSR no RouterOS, assinam, importam e selecionam novo certificado; verificador independente exige novo fingerprint e consultas autenticadas antes de revogar logicamente o anterior.
+
+Reserva 1 / LAB-MIKROTIK: autorização 23:28:25 UTC, plano 23:30:43, CSR 23:30:53, emissão 23:31:14, confirmação 23:35:12. Certificado 1 revogado logicamente no banco, certificado 2 válido até 13/03/2027 23:31:14 UTC. OpenSSL confirmou CA, IP e fingerprint do novo certificado. A falha inicial do verificador foi corrigida fornecendo a chave AES; o job retomou sem recriar CSR nem revogar prematuramente. Cinco verificações Desktop pós-renovação aprovadas. Não equivale a ciclo no vencimento natural sem intervenção desde instalação inicial. Logs atuais filtram estados e diagnósticos fixos, nunca encaminham saída bruta dos filhos.
+
+## Operação e atualização
+
+Inspeção não destrutiva:
+
+```bash
+readlink -f /opt/mkm-primary-runtime
+cat /opt/mkm-primary-runtime/REVISION
+curl -fsS http://127.0.0.1:3000/health
+systemctl status mikrotik-api.service mikrotik-monitor.service mkm-primary-runtime.target --no-pager
+systemctl list-timers --all
+journalctl -u mkm-primary-renewal-verify-batch.service -n 20 --no-pager
+```
+
+Para regressão, use checkout limpo e descartável sem .env, Node compatível e imagem postgres:16 confiável já disponível:
+
+```bash
+npm ci
+npm test
+npm audit
+sudo bash deploy/stable/test-primary-database-security.sh
+```
+
+O script de segurança usa PostgreSQL descartável sem rede e aplica 037/038 após transferência de ownership. Não direcionar fixtures ao banco operacional. O gerador de units/env cria configurações desativadas; prepare-primary e promote-primary históricos não são instaladores universais da release 038. Não reaplicar migrations já registradas.
+
+Atualização operacional: verificar SHA/testes; preparar release nova com git archive e npm ci --omit=dev, sem .env; validar sintaxe, dependências e configuração; criar pg_dump -Fc protegido, catálogo pg_restore -l e SHA256; parar API/monitor/retenção e workers afetados de forma coordenada, preservar hub; aplicar somente migration pendente como owner apropriado; trocar symlink, iniciar serviços e verificar saúde, privilégios, timers e Desktop. Não misturar código antigo com ACL nova. Rollback da 038 exige compatibilidade explícita dos três grants anteriores; isso não desfaz o registro da migration. Não restaurar dump sobre dados ativos automaticamente. Backup deve incluir configurações e material criptográfico protegido, com restauração testada separadamente. A promoção final verificou backup e catálogo, não uma restauração completa.
+
+## Evidências finais e próximos passos
+
+- 11/12: provisionamento real no perfil principal, monitoramento, WinBox e SSH; boot restaurou peer e serviços. 
+- 13/12: renovação real, regressão SQL de autorização e isolamento, migration 038, configuração verificador e release a9782b2. Marcadores MKM_PRIMARY_ACTIVATION_LEAST_PRIVILEGE_OK, MKM_STAGE_11_FINAL_RELEASE_REGRESSION_OK e MKM_STAGE_11_FINAL_RELEASE_PROMOTED_OK.
+- Homologação final Desktop 7/7: login, inventário, online, monitoramento, histórico, WinBox e SSH.
+- Pendências: oito testes opt-in da suíte, carga em escala real, separação de logins/chaves, revisão de dependências (aviso argon2), isolamento WAN, auditoria de comandos SSH, segurança de estação/WinBox, empacotamento e multiplataforma. Reboot anterior mostrou falhas em postfix e systemd-sysctl não investigadas nesta etapa. Revogação lógica não é CRL global nem remoção física automática. Não prometer SLA ou segurança absoluta.
+
+## Documentação técnica consolidada por referência
+
+Os documentos abaixo preservam as evidências e decisões de cada incremento. As ressalvas históricas de implantação devem ser interpretadas à luz do marco atual acima.
+
+- [database optimization](docs/database-optimization.md)
+- [fechamento etapa 10](docs/fechamento-etapa-10.md)
+- [gateway administrativo etapa 10](docs/gateway-administrativo-etapa-10.md)
+- [monitoring lock reuse](docs/monitoring-lock-reuse.md)
+- [monitoring throughput](docs/monitoring-throughput.md)
+- [provisionamento etapa 1](docs/provisionamento-etapa-1.md)
+- [provisionamento etapa 2 wireguard](docs/provisionamento-etapa-2-wireguard.md)
+- [provisionamento etapa 3 runtime](docs/provisionamento-etapa-3-runtime.md)
+- [provisionamento etapa 4 monitoramento](docs/provisionamento-etapa-4-monitoramento.md)
+- [provisionamento etapa 5 certificados](docs/provisionamento-etapa-5-certificados.md)
+- [provisionamento etapa 6a bootstrap](docs/provisionamento-etapa-6a-bootstrap.md)
+- [provisionamento etapa 6b entrega tls](docs/provisionamento-etapa-6b-entrega-tls.md)
+- [provisionamento etapa 7 ativacao](docs/provisionamento-etapa-7-ativacao.md)
+- [provisionamento etapa 8 routeros real](docs/provisionamento-etapa-8-routeros-real.md)
+- [provisionamento etapa 8b consolidacao](docs/provisionamento-etapa-8b-consolidacao.md)
+- [provisionamento etapa 8b recuperacao](docs/provisionamento-etapa-8b-recuperacao.md)
+- [provisionamento etapa 8c1 recuperacao](docs/provisionamento-etapa-8c1-recuperacao.md)
+- [provisionamento etapa 8c1 renovacao](docs/provisionamento-etapa-8c1-renovacao.md)
+- [provisionamento etapa 8c1b emissao](docs/provisionamento-etapa-8c1b-emissao.md)
+- [provisionamento etapa 8c1b reintentos](docs/provisionamento-etapa-8c1b-reintentos.md)
+- [provisionamento etapa 8c1b runtime](docs/provisionamento-etapa-8c1b-runtime.md)
+- [provisionamento etapa 8c1b solicitacoes](docs/provisionamento-etapa-8c1b-solicitacoes.md)
+- [provisionamento etapa 8c1c routeros](docs/provisionamento-etapa-8c1c-routeros.md)
+- [provisionamento etapa 8c1d confirmacao](docs/provisionamento-etapa-8c1d-confirmacao.md)
+- [provisionamento etapa 8c1d troca](docs/provisionamento-etapa-8c1d-troca.md)
+- [provisionamento etapa 8c1e cert probe](docs/provisionamento-etapa-8c1e-cert-probe.md)
+- [provisionamento etapa 8c1e maintenance](docs/provisionamento-etapa-8c1e-maintenance.md)
+- [provisionamento etapa 8c1e orquestracao](docs/provisionamento-etapa-8c1e-orquestracao.md)
+- [provisionamento etapa 8c1e4 integracao](docs/provisionamento-etapa-8c1e4-integracao.md)
+- [provisionamento etapa 8c1f agendamento](docs/provisionamento-etapa-8c1f-agendamento.md)
+- [provisionamento etapa 8c2 4 ciclo de vida](docs/provisionamento-etapa-8c2-4-ciclo-de-vida.md)
+- [provisionamento etapa 8c5 adocao](docs/provisionamento-etapa-8c5-adocao.md)
+- [provisionamento etapa 8d regressao](docs/provisionamento-etapa-8d-regressao.md)
+- [provisionamento etapa 9 6 arquivamento](docs/provisionamento-etapa-9-6-arquivamento.md)
+- [provisionamento etapa 9 6 desprovisionamento](docs/provisionamento-etapa-9-6-desprovisionamento.md)
+- [provisionamento etapa 9 6 expurgo chaves](docs/provisionamento-etapa-9-6-expurgo-chaves.md)
+- [provisionamento etapa 9 6 matricula ssh](docs/provisionamento-etapa-9-6-matricula-ssh.md)
+- [provisionamento etapa 9 fechamento api](docs/provisionamento-etapa-9-fechamento-api.md)
+- [suporte incidente tls certificado revogado](docs/suporte-incidente-tls-certificado-revogado.md)
+
+Repositórios: [Desktop](https://github.com/gabrielconstantinogh-eng/mikrotik-manager) e [simulador](https://github.com/gabrielconstantinogh-eng/mikrotik-manager-simulator).
+
+---
+
+# Arquivo histórico integral — implantação inicial e etapas anteriores
+
 # Configuração do servidor Ubuntu — MikroTik Manager
 
 > Documentação operacional da preparação da VPS, instalação e publicação da API, banco de dados, HTTPS e renovação automática de certificados.
