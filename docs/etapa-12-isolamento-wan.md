@@ -1,6 +1,6 @@
 # Etapa 12.2.3 — isolamento de sondagens WAN
 
-Status: pré-homologação CLI com resultados positivos parciais em 15/12/2026; homologação REST e matriz completa pendentes. Não habilita pathVerified.
+Status: viabilidade CLI e REST demonstrada em hardware real em 15/12/2026 BRT; matriz completa de isolamento e failover pendente. Não habilita pathVerified.
 
 ## Referências
 - https://help.mikrotik.com/docs/spaces/ROS/pages/8323183/Ping
@@ -50,3 +50,19 @@ A solução experimental utiliza duas tabelas FIB dedicadas, cada qual com defau
 A numeração B/C acima segue a execução efetiva, invertida em relação à matriz planejada. Capturas mostram ether1 e VLAN 250, incluindo observações duplicadas do mesmo quadro em bridge-LAN/ether5/interface VLAN; a saída fornecida não inclui IPs ICMP e não permite correlação inequívoca de todos os lotes. Não confundir erro local de ping com perda de pacotes confirmada. A troca de operadora observada no Ookla do notebook não prova failover do roteador, pois o notebook tem outras rotas default diretas. A causa da desconexão/reconexão observada não foi comprovada.
 
 Conclusão: viabilidade das sondagens CLI por WAN demonstrada, com evidência parcial de não escape. Pendentes: matriz completa e captura correlacionada por alvo/origem, confirmação de rota main durante falha/restauração, teste de falha upstream Vivo com interface UP, execução pelo cliente REST real e verificação contínua de políticas (incluindo mudanças de DHCP, regras, Mangle e rotas). Nenhuma alteração de código operacional, nenhum pathVerified habilitado.
+
+## Evidência REST — 15/12/2026 BRT (16/12 UTC)
+
+Processo temporário na VPS executado sob identidade Linux do worker mikrotik-monitor.service, módulos do runtime principal instalado, ambiente do worker, PostgreSQL mikrotik_manager, equipamento 4 LAB-MIKROTIK (10.11.0.4), credenciais obtidas por getMonitoringCredentials, transporte isolated, validação TLS existente, lock por equipamento, probeLink com parallel=false. Não executou collectLinks nem gravou métricas. Não reproduziu integralmente o sandbox systemd. Evidência: saídas de terminal fornecidas pelo desenvolvedor.
+
+| UTC (16/12) | Vivo | Claro | Observação |
+|---|---|---|---|
+| 01:43:26 | online, 6/6, 5,478 ms | unknown: endereço ausente ou ambíguo | VLAN possivelmente revertida após desconexão em Safe Mode; causa não verificada diretamente |
+| 01:48:50–53 | online, 6/6, 5,068 ms | offline diagnóstico, 0/6, 100%, RTT null | VLAN restaurada; CLI retornava host unreachable do gateway Linux |
+| 01:52:37–40 | online, 6/6, 5,309 ms | online, 6/6, 40,450 ms | Após restaurar rotas da tabela 250 no notebook |
+
+Na última rodada, ambas as sondagens por WAN foram válidas: Vivo 8.8.8.8 5,911 ms e 1.1.1.1 4,708 ms; Claro 43,203 ms e 37,697 ms, respectivamente. Cada alvo recebeu 3/3. Identidade REST LAB-MIKROTIK confirmada. O status success de cada alvo indica resposta REST interpretável, não sucesso de conectividade.
+
+A inspeção Linux confirmou tabela 250 contendo somente unreachable default metric 32767, embora tethering USB respondesse 3/3 diretamente. A rota conectada e a default via USB foram restauradas; a proteção unreachable permaneceu. Causa provável: recriação/reconexão do USB. Contadores históricos de encaminhamento 1663 saída e 1623 retorno, 376 correspondências NAT; não equivalem a contagem de sondagens nem prova isolada por alvo. A falha de encaminhamento do laboratório foi diagnosticada e não atribuída à operadora.
+
+Conclusão atualizada: cliente REST e parser reais demonstrados para ambos os links em operação normal, bem como retorno diagnóstico de perda total da WAN secundária por falha local. Permanecem pendentes captura correlacionada de sondagens REST, matriz controlada de falhas e recuperação, prova da rota main, falha upstream Vivo com interface UP e verificação contínua das políticas. Não houve teste automatizado adicional, alteração operacional, migration ou habilitação de pathVerified.
