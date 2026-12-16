@@ -1,6 +1,6 @@
 # Etapa 12.2.3 — isolamento de sondagens WAN
 
-Status: protocolo preparado, evidência física pendente. Não habilita pathVerified.
+Status: pré-homologação CLI com resultados positivos parciais em 15/12/2026; homologação REST e matriz completa pendentes. Não habilita pathVerified.
 
 ## Referências
 - https://help.mikrotik.com/docs/spaces/ROS/pages/8323183/Ping
@@ -31,3 +31,22 @@ Inventário inicial read-only: /interface print; /ip address print; /ip route pr
 | E | caminho ambíguo ou política não suportada | qualquer | unknown, sem alerta de internet/failover |
 
 Registrar resultados CLI e REST separadamente, versão, perfil de rotas, interfaces, contagens e evidência de captura. Erro REST não equivale a perda de internet. Um resultado positivo vale apenas para o perfil testado; mudanças de configuração invalidam inferências. Para produção será necessário mecanismo de validação por perfil/equipamento e invalidação; não promover flag global com base em um único teste. Caso escape ocorra, avaliar tabela dedicada sem fallback e regras existentes em laboratório, sem aplicar mudanças automáticas no cliente.
+
+## Evidência física — 15/12/2026
+
+LAB-MIKROTIK: hEX lite; RouterOS 7.22.2 conforme histórico de laboratório (versão não reconfirmada nesta rodada). Vivo em ether1, DHCP 192.168.15.200/24, gateway 192.168.15.1, distância 1. Claro via tethering USB de celular, notebook Linux Mint com policy routing e NAT restritos ao USB, VLAN 250 sobre bridge-LAN e ether5; gateway 10.42.250.1, roteador 10.42.250.2, distância 2. A LAN administrativa sem tag foi preservada. WireGuard operacional não modificado.
+
+Antes das regras dedicadas, a WAN secundária respondeu ao gateway local, mas não aos destinos públicos; captura Linux não mostrou pacotes durante a tentativa. Ping direto do notebook pelo USB obteve 3/3. O argumento CLI routing-table foi rejeitado pelo equipamento. Não deve ser acrescentado ao cliente REST com base nesse experimento.
+
+A solução experimental utiliza duas tabelas FIB dedicadas, cada qual com default para seu gateway resolvido em main e blackhole de distância 254; quatro regras lookup-only-in-table por origem /32 e destino /32 para os dois alvos. O formato original de ping (interface, src-address, count, interval) foi preservado. Regras por endereço de origem podem atingir outros fluxos para esses mesmos destinos; endereços DHCP precisam de revalidação. Não instalar automaticamente em equipamentos de clientes.
+
+| Cenário executado | Vivo | Claro | Evidência e limitação |
+|---|---|---|---|
+| A ambas operacionais | 6/6 | 6/6 | RTT médio por alvo Vivo 7,225 e 5,007 ms; Claro 46,852 e 161,992 ms; sem captura completa |
+| B dados móveis Claro desligados | 6/6 | 0/3 para 8.8.8.8 | gateway móvel retornou network unreachable e timeout; segundo alvo não executado por erro de digitação |
+| C ether1 desconectada | 0/6, erros locais truncados | 3/3 para 8.8.8.8 | RTT 49,605 ms; segundo alvo sem resultado apresentado; falha física, não falha upstream com interface UP |
+| D restauração | relatada | relatada | sem saída completa |
+
+A numeração B/C acima segue a execução efetiva, invertida em relação à matriz planejada. Capturas mostram ether1 e VLAN 250, incluindo observações duplicadas do mesmo quadro em bridge-LAN/ether5/interface VLAN; a saída fornecida não inclui IPs ICMP e não permite correlação inequívoca de todos os lotes. Não confundir erro local de ping com perda de pacotes confirmada. A troca de operadora observada no Ookla do notebook não prova failover do roteador, pois o notebook tem outras rotas default diretas. A causa da desconexão/reconexão observada não foi comprovada.
+
+Conclusão: viabilidade das sondagens CLI por WAN demonstrada, com evidência parcial de não escape. Pendentes: matriz completa e captura correlacionada por alvo/origem, confirmação de rota main durante falha/restauração, teste de falha upstream Vivo com interface UP, execução pelo cliente REST real e verificação contínua de políticas (incluindo mudanças de DHCP, regras, Mangle e rotas). Nenhuma alteração de código operacional, nenhum pathVerified habilitado.
