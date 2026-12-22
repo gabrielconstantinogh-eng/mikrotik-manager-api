@@ -73,8 +73,8 @@ ALTER TABLE public.notification_outbox
  ADD COLUMN recipient_id bigint GENERATED ALWAYS AS (recipient_ref::bigint) STORED;
 ALTER TABLE public.notification_outbox
  ADD CONSTRAINT notification_outbox_recipient_fk
- FOREIGN KEY(recipient_id) REFERENCES public.notification_recipients(id)
- ON DELETE RESTRICT;
+ FOREIGN KEY(recipient_id,channel)
+ REFERENCES public.notification_recipients(id,channel) ON DELETE RESTRICT;
 
 REVOKE ALL ON public.notification_recipients,
  public.notification_recipient_proofs FROM PUBLIC,mikrotik_manager;
