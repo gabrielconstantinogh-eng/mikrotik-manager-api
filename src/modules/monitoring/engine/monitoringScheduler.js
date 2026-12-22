@@ -40,6 +40,8 @@ const {
     equipmentLockKey
 } = require('../configuration/monitoringConfigGuard');
 
+const { saveWanDiagnostic } = require('../network/wanStateRepository');
+
 const { probeAvailability } = require('./availabilityProbe');
 
 const { readEngineConfig, nextAnchor } = require('./engineConfig');
@@ -59,6 +61,7 @@ class MonitoringScheduler {
             collectWireGuard,
             processEquipmentObservation,
             processLinkObservation,
+            saveWanDiagnostic,
             ...dependencies
         };
 
@@ -328,6 +331,26 @@ class MonitoringScheduler {
         }
     }
 
+    async persistWanDiagnostic(equipment, result = null) {
+        if (this.config.wanDiagnostics !== true) return;
+        try {
+            const now = new Date().toISOString();
+            // A missing/stale collection invalidates prior evidence, never reports an outage.
+            const fresh = result && isFreshObservation(result.collectedAt, Date.parse(now),
+                Math.max(30000, Number(equipment.link_interval_seconds) * 2000));
+            await this.dependencies.saveWanDiagnostic(this.dependencies.pool, {
+                equipmentId: String(equipment.equipment_id),
+                observedAt: fresh ? result.collectedAt : now,
+                mainRouteEvidence: fresh && result.mainRouteEvidence
+                    ? result.mainRouteEvidence : {status:'unknown',interfaceId:null,reason:'collection_unavailable'},
+                probePolicy: fresh && result.probePolicy
+                    ? result.probePolicy : {status:'unknown',reason:'collection_unavailable',pathVerified:false}
+            });
+        } catch(error) {
+            this.logError(`${equipment.name} | Diagnóstico WAN: ${error.code ?? 'WAN_DIAGNOSTIC_ERROR'}`);
+        }
+    }
+
     getSchedule(equipmentId) {
         const id = String(equipmentId);
 
@@ -517,6 +540,7 @@ class MonitoringScheduler {
         if (linksDue && this.running) {
             const started = Date.now();
             let linkObservations = [];
+            let wanDiagnostic = null;
 
             try {
                 const statusResult = await this.dependencies.pool.query(`
@@ -556,7 +580,10 @@ class MonitoringScheduler {
                     settings?.status === 'online' &&
                     statusFresh
                 ) {
-                    const result = await this.dependencies.collectLinks(id);
+                    const result = this.config.wanDiagnostics === true
+                        ? await this.dependencies.collectLinks(id, {policyDiagnostics:true})
+                        : await this.dependencies.collectLinks(id);
+                    wanDiagnostic = result;
 
                     linkObservations = result.links;
 
@@ -587,6 +614,7 @@ class MonitoringScheduler {
                 );
 
             } finally {
+                await this.persistWanDiagnostic(equipment, wanDiagnostic);
                 await this.processLinkEvents(
                     equipment,
                     linkObservations
@@ -599,6 +627,7 @@ class MonitoringScheduler {
             // Interrompe confirmações pendentes mesmo
             // quando a coleta WAN ainda não está agendada.
 
+            await this.persistWanDiagnostic(equipment);
             await this.processLinkEvents(
                 equipment,
                 []
