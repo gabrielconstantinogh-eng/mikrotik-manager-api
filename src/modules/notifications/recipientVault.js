@@ -39,12 +39,13 @@ function normalizeDestination(channel,value){
  if(labels.some(x=>x.length===0||x.length>63||
     !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(x)))
   throw Error('Invalid destination');
- const normalized=local+'@'+domain.toLowerCase('en-US');
+ const normalized=local+'@'+domain.toLowerCase();
  if(Buffer.byteLength(normalized,'utf8')>254)throw Error('Invalid destination');
  return normalized;
 }
 function key32(value){
- if(!Buffer.isBuffer(value)||value.length!==KEY_BYTES)
+ if(!Buffer.isBuffer(value)||value.length!==KEY_BYTES||
+    value.every(byte=>byte===0))
   throw Error('Dedicated 32-byte notification key required');
  return Buffer.from(value);
 }
