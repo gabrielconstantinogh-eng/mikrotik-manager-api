@@ -65,13 +65,14 @@ async function insertIntent(client,{eventId,eventAction,channel,recipientRef,exp
 
 // Single atomic operation per claim; SKIP LOCKED prevents double-claim by
 // concurrent workers. Lease expiry is reclaimable; at-least-once semantics.
-async function claimNext(db){
+async function claimNext(db,{channel}={}){
  requireDb(db);
+ if(channel!=='telegram'&&channel!=='email')throw Error('Invalid worker channel');
  const token=randomUUID();
  const result=await db.query(`
   WITH candidate AS (
    SELECT id FROM public.notification_outbox
-   WHERE expires_at>statement_timestamp() AND attempt_count<12
+   WHERE channel=$3 AND expires_at>statement_timestamp() AND attempt_count<12
    AND (
      (status='queued' AND not_before<=statement_timestamp()
         AND next_attempt_at<=statement_timestamp())
@@ -87,7 +88,7 @@ async function claimNext(db){
   FROM candidate c WHERE o.id=c.id
   RETURNING o.id::text,o.event_id::text,o.event_action,o.channel,
    o.recipient_ref,o.attempt_count,o.lease_token::text,o.lease_until,o.expires_at
- `,[token,LEASE_SECONDS]);
+ `,[token,LEASE_SECONDS,channel]);
  return readLeased(result.rows[0]);
 }
 async function acknowledge(db,{id,token}={}){
@@ -117,10 +118,8 @@ async function reject(db,{id,token,errorCode}={}){
    next_attempt_at=CASE
     WHEN expires_at<=statement_timestamp() OR $3::boolean
          OR attempt_count>=12 THEN next_attempt_at
-    ELSE statement_timestamp()+
-      (LEAST(3600000::numeric,
-         30000::numeric*power(2::numeric,attempt_count-1))*
-       interval '1 millisecond') END,
+    ELSE statement_timestamp()+make_interval(secs =>
+       LEAST(3600.0,30.0*power(2.0,(attempt_count-1)::double precision))) END,
    lease_token=NULL,lease_until=NULL,last_error_code=$4,
    updated_at=statement_timestamp()
   WHERE id=$1::bigint AND lease_token=$2::uuid AND status='leased'
