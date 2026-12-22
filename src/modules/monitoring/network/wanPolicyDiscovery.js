@@ -56,7 +56,8 @@ function normalizePolicy({links,tables,rules,routes,mangle,scopeSupported,restFl
             disabled:flag(r,'disabled'),ecmp:flag(r,'ecmp'),active:flag(r,'active'),distance:distance(r.distance),
             kind:flag(r,'blackhole')===true?'blackhole':
                 flag(r,'blackhole')===false &&
-                flag(r,'unreachable')===false && flag(r,'prohibit')===false &&
+                (!Object.hasOwn(r,'unreachable')||flag(r,'unreachable')===false) &&
+                (!Object.hasOwn(r,'prohibit')||flag(r,'prohibit')===false) &&
                 (r.type==='unicast'||(restFlagProfile===LAB_FLAG_PROFILE &&
                   r.type===undefined && net.isIPv4(r.gateway)))?'unicast':null,
             gateway:r.gateway,immediateGateway:r['immediate-gw']}))
