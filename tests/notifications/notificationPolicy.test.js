@@ -17,7 +17,8 @@ test('management unreachable is its own event, not ISP failure',()=>{
  assert.equal(decide({}).enqueue,true);
  for(const eventType of ['link_interface_down','link_internet_down','wan_failover',
   'wan_all_links_unavailable']){
-  const result=decide({eventType,managementState:'offline',pathVerified:true,routeScopeVerified:true});
+  const eventAction=eventType==='wan_failover'?'occurred':'opened';
+  const result=decide({eventType,eventAction,managementState:'offline',pathVerified:true,routeScopeVerified:true});
   assert.equal(result.enqueue,false);
   assert.equal(result.reason,'management_unavailable');
  }
