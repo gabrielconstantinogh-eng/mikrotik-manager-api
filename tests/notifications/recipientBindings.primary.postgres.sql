@@ -85,6 +85,14 @@ BEGIN
  BEGIN
   INSERT INTO public.notification_outbox
    (event_id,event_action,channel,recipient_ref,idempotency_key,expires_at)
+  VALUES(ev,'resolved','telegram',r::text,repeat('f',64),
+   statement_timestamp()+interval '1 day');
+  RAISE EXCEPTION 'Cross-channel recipient accepted';
+ EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+
+ BEGIN
+  INSERT INTO public.notification_outbox
+   (event_id,event_action,channel,recipient_ref,idempotency_key,expires_at)
   VALUES(ev,'resolved','email','999999999999',repeat('e',64),
    statement_timestamp()+interval '1 day');
   RAISE EXCEPTION 'Nonexistent recipient allowed';
