@@ -90,6 +90,20 @@ const flag=v=>v===true||v==='true';
   await read('ROUTING_TABLES',()=>client.getRoutingTables(),r=>r);
   await read('ROUTING_RULES',()=>client.getRoutingRules(),r=>r);
   await read('MANGLE_ACTIONS',()=>client.getMangleActions(),r=>r);
+  // Snapshot of the management tunnel; never print peer keys, preshared
+  // keys, addresses, credentials or the unfiltered REST response.
+  await read('WIREGUARD_MANAGEMENT',()=>client.getWireGuardPeers(),rows=>{
+   const peers=rows.filter(r=>r.interface==='wg-mkm');
+   return {peerCount:peers.length,peers:peers.map(r=>({
+    disabled:r.disabled??null,
+    handshakeAge:r['last-handshake']??null,
+    persistentKeepalive:r['persistent-keepalive']??null,
+    rxBytes:r.rx??null,
+    txBytes:r.tx??null,
+    endpointConfigured:typeof r['endpoint-address']==='string'&&r['endpoint-address'].length>0,
+    currentEndpointKnown:typeof r['current-endpoint-address']==='string'&&r['current-endpoint-address'].length>0
+   }))};
+  });
   for(const name of ['ether1','vlan250-claro']){
    const found=(addresses??[]).filter(r=>(r['actual-interface']||r.interface)===name&&!flag(r.disabled)&&!flag(r.invalid)&&net.isIPv4(String(r.address).split('/')[0]));
    if(found.length!==1){print('PROBE',{interfaceName:name,status:'unknown',reason:'address_missing_or_ambiguous'});continue;}
