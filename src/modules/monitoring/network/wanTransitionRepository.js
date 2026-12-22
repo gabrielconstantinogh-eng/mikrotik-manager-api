@@ -40,6 +40,23 @@ async function persistWanTransition(database,{equipmentId,snapshot,nowMs,configu
    result.state.confirmed=null;result.state.pending=null;result.state.count=0;result.event=null;
   }
   const s=result.state;
+  // A freshly reconfirmed healthy baseline may close an existing outage after
+  // a gap. Do not fabricate a failback or infer the time connectivity returned.
+  if(!result.event && safe && ['primary_active','secondary_active'].includes(s.confirmed) && s.pending===null){
+   const classification=classifyWanSnapshot(snapshot,{nowMs});
+   if(classification.state===s.confirmed){
+    const open=await c.query(`SELECT id FROM monitoring_events WHERE equipment_id=$1
+      AND interface_id IS NULL AND event_type='wan_all_links_unavailable'
+      AND resolved_at IS NULL AND started_at < $2::timestamptz FOR UPDATE`,[equipmentId,snapshot.observedAt]);
+    if(open.rowCount){
+     // Reconcile the incident only: no fabricated historical WAN transition.
+     await c.query(`UPDATE monitoring_events SET resolved_at=$2,
+       details=details || jsonb_build_object('recoveryConfirmedAt',$2::timestamptz,'recoveryReason','baseline_reconfirmed')
+       WHERE equipment_id=$1 AND interface_id IS NULL AND event_type='wan_all_links_unavailable'
+       AND resolved_at IS NULL AND started_at < $2::timestamptz`,[equipmentId,snapshot.observedAt]);
+    }
+   }
+  }
   await c.query(`INSERT INTO monitoring_wan_transition_state
    (equipment_id,configuration_identity,confirmed_state,pending_state,consecutive_count,last_observation_at)
    VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(equipment_id) DO UPDATE SET
