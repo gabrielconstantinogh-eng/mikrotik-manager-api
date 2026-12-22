@@ -49,6 +49,15 @@ async function enqueueEligibleNotification(client,{
     (!isPoint && eventAction==='resolved' && e.resolved_at===null))
   return {status:'suppressed',reason:'event_transition_not_current'};
 
+ // Do not publish delayed/replayed transitions as if they were new.
+ // Recovery uses its own confirmed timestamp; it may legitimately resolve
+ // an incident that began days earlier.
+ const effectiveAt=new Date(eventAction==='resolved'?
+  e.resolved_at:e.started_at).getTime();
+ const ageOfEvent=nowMs-effectiveAt;
+ if(!Number.isFinite(ageOfEvent)||ageOfEvent<0||ageOfEvent>300000)
+  return {status:'suppressed',reason:'event_stale_or_future'};
+
  const checkAt=new Date(e.last_check_at).getTime();
  const age=nowMs-checkAt;
  const managementState=e.management_status==='online' &&
