@@ -1,8 +1,7 @@
 // Read-only interpretation of RouterOS /ip/route data.
 // Does not attest policy routing, LAN forwarding or probe isolation.
 const net = require('node:net');
-const flag = value => value === true || value === 'true' ? true :
-    value === false || value === 'false' ? false : null;
+const { restFlag } = require('./wanRestFlags');
 
 function resolveInterface(gateway, names) {
     if (typeof gateway !== 'string' || gateway.includes(',')) return null;
@@ -14,7 +13,8 @@ function resolveInterface(gateway, names) {
     return null;
 }
 
-function inspectMainDefaultRoutes(routes, interfaces) {
+function inspectMainDefaultRoutes(routes, interfaces, { restFlagProfile = null } = {}) {
+    const flag = (route, key) => restFlag(route, key, restFlagProfile);
     const unknown = reason => ({ status: 'unknown', interfaceId: null, reason });
     if (!Array.isArray(routes) || !Array.isArray(interfaces) || interfaces.length !== 2 ||
         interfaces.some(i => !i || typeof i.name !== 'string' || !i.name ||
@@ -32,15 +32,18 @@ function inspectMainDefaultRoutes(routes, interfaces) {
         return unknown('missing_table');
     }
     const main = defaults.filter(r => r['routing-table'] === 'main');
-    if (main.some(r => flag(r.active) === null || flag(r.disabled) === null ||
-        (flag(r.active) && flag(r.disabled)))) return unknown('ambiguous_route_state');
-    const active = main.filter(r => flag(r.active) && !flag(r.disabled));
+    if (main.some(r => flag(r, 'active') === null || flag(r, 'disabled') === null ||
+        (flag(r, 'active') && flag(r, 'disabled')))) return unknown('ambiguous_route_state');
+    const active = main.filter(r => flag(r, 'active') && !flag(r, 'disabled'));
     if (active.length === 0) return unknown('no_active_default');
     if (active.length !== 1) return unknown('multiple_active_defaults');
     const route = active[0];
-    if (flag(route.ecmp) !== false || (route.type !== undefined && route.type !== 'unicast') ||
-        ['blackhole', 'unreachable', 'prohibit'].some(k => flag(route[k]) === true)) {
+    if (flag(route, 'ecmp') !== false || (route.type !== undefined && route.type !== 'unicast') ||
+        ['blackhole', 'unreachable', 'prohibit'].some(k => flag(route, k) === true)) {
         return unknown('unsupported_route');
+    }
+    if (['blackhole', 'unreachable', 'prohibit'].some(k => flag(route, k) === null)) {
+        return unknown('ambiguous_route_type');
     }
     const name = resolveInterface(route['immediate-gw'], names);
     if (!name) return unknown('unresolved_next_hop');
