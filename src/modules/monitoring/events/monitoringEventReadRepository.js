@@ -63,7 +63,13 @@ function createMonitoringEventReadRepository(
                                 ev.details->'recoveryThreshold',
 
                             'source',
-                                ev.details->'source'
+                                ev.details->'source',
+                            'fromState',
+                                ev.details->'fromState',
+                            'toState',
+                                ev.details->'toState',
+                            'activeInterfaceId',
+                                ev.details->'activeInterfaceId'
                         )
                     ) AS details
 
