@@ -96,6 +96,9 @@ echo '===== NOTIFICATION OUTBOX FOUNDATION ====='
 { printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/041_notification_outbox_foundation.sql; } | sql mikrotik_manager
 sql mikrotik_manager < tests/notifications/outbox.primary.postgres.sql
 sql mikrotik_manager < tests/notifications/outboxLifecycle.primary.postgres.sql
+echo '===== RECIPIENT BINDINGS / VAULT ====='
+{ printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/042_notification_recipient_bindings.sql; } | sql mikrotik_manager
+sql mikrotik_manager < tests/notifications/recipientBindings.primary.postgres.sql
 echo MKM_STAGE12_3_OUTBOX_ACL_OK
 
 # Explicit mappings for each technical OS account, including root enrollment.
