@@ -279,3 +279,27 @@ test('CA gerenciada ausente falha sem fallback para CA legada', t => {
     assert.throws(()=>new RouterOSRestClient({host:'10.10.0.4',username:'test',password:'secret',transport:'isolated',equipmentId:'1'}),{code:'MANAGED_CA_UNAVAILABLE'});
     assert.deepEqual(reads,['/etc/mkm-test/missing.pem']);
 });
+
+for (const [method,endpoint,properties] of [
+ ['getRoutingTables','/routing/table',['.id','name','fib','disabled','invalid','dynamic']],
+ ['getRoutingRules','/routing/rule',['.id','src-address','dst-address','interface','routing-mark','min-prefix','action','table','disabled','inactive','dynamic']],
+ ['getMangleActions','/ip/firewall/mangle',['.id','chain','action','disabled','invalid','dynamic']]
+]) {
+ test(method+' usa GET com projeção fixa',async t=>{
+  const {client,calls}=createHarness(t,[]);
+  assert.deepEqual(await client[method](),[]);
+  const url=new URL(calls[0].options.path,'https://router.test');
+  assert.equal(url.pathname,'/rest'+endpoint);
+  assert.deepEqual(url.searchParams.get('.proplist').split(','),properties);
+  assert.equal(calls[0].options.method,'GET');
+  assert.equal(calls[0].payload,undefined);
+  assert.equal(calls[0].options.rejectUnauthorized,true);
+  await assert.rejects(client.request(endpoint,{action:'remove'}));
+  await assert.rejects(client.request(endpoint+'?.proplist=secret'),{code:'INVALID_ENDPOINT'});
+  assert.equal(calls.length,1);
+ });
+ test(method+' rejeita propriedades não autorizadas',async t=>{
+  const {client}=createHarness(t,[{unexpected:'fixture'}]);
+  await assert.rejects(client[method](),{code:'INVALID_ROUTING_RESPONSE'});
+ });
+}
