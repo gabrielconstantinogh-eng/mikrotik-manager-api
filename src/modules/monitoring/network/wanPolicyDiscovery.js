@@ -18,7 +18,8 @@ function normalizePolicy({links,tables,rules,routes,mangle,scopeSupported} = {})
         return unknown('invalid_rest_snapshot');
     if (mangle.some(r=>typeof r.action!=='string'||!r.action||flag(r.disabled)===null))
         return unknown('ambiguous_mangle');
-    const routingMarks=mangle.filter(r=>r.action==='mark-routing' && flag(r.disabled)!==true).length;
+    // Reject all enabled Mangle rules in the initial profile, not just mark-routing.
+    const routingMarks=mangle.filter(r=>flag(r.disabled)!==true).length;
     const projectedLinks=[];
     for(const link of links) {
         if (!net.isIPv4(link.sourceAddress)||typeof link.name!=='string'||!link.name)
@@ -61,11 +62,12 @@ function normalizePolicy({links,tables,rules,routes,mangle,scopeSupported} = {})
 
 // Optional diagnostic collection. A failed read must not change equipment
 // availability or cause an internet outage event.
-async function discoverProbePolicy(client, links, {scopeSupported=false}={}) {
+async function discoverProbePolicy(client, links, {scopeSupported=false,routes:observedRoutes}={}) {
     try {
-        const [tables,rules,routes,mangle]=await Promise.all([
-            client.getRoutingTables(),client.getRoutingRules(),client.getRoutes(),client.getMangleActions()
-        ]);
+        const tables=await client.getRoutingTables();
+        const rules=await client.getRoutingRules();
+        const routes=observedRoutes ?? await client.getRoutes();
+        const mangle=await client.getMangleActions();
         return normalizePolicy({links,tables,rules,routes,mangle,scopeSupported});
     } catch {
         return unknown('policy_read_failed');
