@@ -19,7 +19,7 @@ END $guard$;
 -- is persisted here. recipient_ref is an opaque, canonical internal ID.
 CREATE TABLE public.notification_outbox (
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
- event_id bigint NOT NULL REFERENCES public.monitoring_events(id) ON DELETE CASCADE,
+ event_id bigint NOT NULL REFERENCES public.monitoring_events(id) ON DELETE RESTRICT,
  event_action text NOT NULL CHECK(event_action IN ('opened','resolved','occurred')),
  channel text NOT NULL CHECK(channel IN ('telegram','email')),
  recipient_ref text NOT NULL
