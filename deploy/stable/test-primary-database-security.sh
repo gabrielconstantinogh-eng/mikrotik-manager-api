@@ -86,6 +86,13 @@ DO $fixture_reset$ DECLARE t text; seq text; n bigint; BEGIN
 END $fixture_reset$;
 SQL
 sql mikrotik_manager < tests/bootstrap/activationPrivileges.primary.postgres.sql
+echo '===== WAN DIAGNOSTICS AND TRANSITIONS ====='
+for migration in migrations/039_monitoring_wan_state.sql migrations/040_monitoring_wan_transitions.sql; do
+ { printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat "$migration"; } | sql mikrotik_manager
+done
+sql mikrotik_manager < tests/monitoring/network/wanState.primary.postgres.sql
+echo MKM_WAN_SCHEMA_ACL_OK
+
 # Explicit mappings for each technical OS account, including root enrollment.
 docker exec "$cid" sh -ec '
  while read -r map os role; do
