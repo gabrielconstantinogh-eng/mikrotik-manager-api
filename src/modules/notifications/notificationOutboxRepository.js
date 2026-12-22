@@ -48,6 +48,11 @@ async function insertIntent(client,{eventId,eventAction,channel,recipientRef,exp
    (event_id,event_action,channel,recipient_ref,idempotency_key,expires_at)
   SELECT $1::bigint,$2,$3,$4,$5,$6::timestamptz
   FROM public.monitoring_events e
+  JOIN public.notification_recipients r
+    ON r.id=$4::bigint AND r.channel=$3
+    AND r.status='verified' AND r.enabled=TRUE
+  JOIN public.users u
+    ON u.id=r.user_id AND u.is_active=TRUE
   WHERE e.id=$1::bigint
   AND (
     ($2='opened' AND e.resolved_at IS NULL)
@@ -71,14 +76,19 @@ async function claimNext(db,{channel}={}){
  const token=randomUUID();
  const result=await db.query(`
   WITH candidate AS (
-   SELECT id FROM public.notification_outbox
-   WHERE channel=$3 AND expires_at>statement_timestamp() AND attempt_count<12
+   SELECT o.id FROM public.notification_outbox o
+   JOIN public.notification_recipients r
+     ON r.id=o.recipient_id AND r.channel=o.channel
+     AND r.status='verified' AND r.enabled=TRUE
+   JOIN public.users u ON u.id=r.user_id AND u.is_active=TRUE
+   WHERE o.channel=$3
+     AND o.expires_at>statement_timestamp() AND o.attempt_count<12
    AND (
-     (status='queued' AND not_before<=statement_timestamp()
-        AND next_attempt_at<=statement_timestamp())
-     OR (status='leased' AND lease_until<=statement_timestamp())
+     (o.status='queued' AND o.not_before<=statement_timestamp()
+        AND o.next_attempt_at<=statement_timestamp())
+     OR (o.status='leased' AND o.lease_until<=statement_timestamp())
    )
-   ORDER BY next_attempt_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
+   ORDER BY o.next_attempt_at,o.id LIMIT 1 FOR UPDATE OF o SKIP LOCKED
   )
   UPDATE public.notification_outbox o SET
    status='leased',attempt_count=o.attempt_count+1,
