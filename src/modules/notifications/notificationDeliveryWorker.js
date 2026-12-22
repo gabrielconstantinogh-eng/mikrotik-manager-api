@@ -2,26 +2,41 @@
 // The worker is NOT registered with any runtime or systemd service.
 // Delivery adapters are injected by an explicit future opt-in. No endpoint,
 // credential, event body or provider integration exists in stage 12.3.
-function createNotificationWorker({repository,deliver,enabled=false}={}){
+function createNotificationWorker({repository,deliver,channel,enabled=false}={}){
  if(enabled!==true)return Object.freeze({
   runOnce:async()=>({status:'disabled'})
  });
+ if(!['telegram','email'].includes(channel))throw Error('Invalid worker channel');
  if(!repository||['claimNext','acknowledge','reject'].some(
    k=>typeof repository[k]!=='function')||typeof deliver!=='function')
   throw Error('Worker dependencies not configured');
 
  async function runOnce(){
-  const claim=await repository.claimNext();
+  const claim=await repository.claimNext({channel});
   if(!claim)return {status:'idle'};
   // The adapter resolves the opaque recipient inside its own authorized
   // boundary. Never copy the lease token into an external provider request.
+  if(claim.channel!==channel)throw Error('Cross-channel claim refused');
   const payload=Object.freeze({
    eventId:claim.eventId,eventAction:claim.eventAction,
    channel:claim.channel,recipientRef:claim.recipientRef
   });
   let outcome='unknown';
   try{
-   const result=await deliver(payload);
+   // Abort after 30 seconds, comfortably below the 60-second lease.
+   // Actual provider adapters must honor AbortSignal. A late/ambiguous
+   // provider outcome is not automatically assumed successful.
+   const controller=new AbortController();
+   const timer=setTimeout(()=>controller.abort(),30000);
+   let result;
+   try{
+    result=await Promise.race([
+     Promise.resolve().then(()=>deliver(payload,{signal:controller.signal})),
+     new Promise((_,reject)=>controller.signal.addEventListener('abort',
+      ()=>reject(Error('Delivery timed out')),{once:true}))
+    ]);
+   }finally{clearTimeout(timer);}
+
    if(result&&typeof result==='object'&&[
     'delivered','temporary_failure','rate_limited','permanent_failure'
    ].includes(result.outcome)) outcome=result.outcome;
