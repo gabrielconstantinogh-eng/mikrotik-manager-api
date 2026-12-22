@@ -38,6 +38,9 @@ const ALLOWED_ENDPOINTS = new Set([
     '/interface',
     '/ip/address',
     '/ip/route',
+    '/routing/table',
+    '/routing/rule',
+    '/ip/firewall/mangle',
     '/interface/wireguard',
     '/interface/wireguard/peers',
     '/ping'
@@ -72,6 +75,14 @@ const WIREGUARD_PROPERTIES = Object.freeze({
         'rx',
         'tx'
     ])
+});
+
+// Discovery only. Projected policy data does not establish probe isolation.
+const ROUTING_PROPERTIES = Object.freeze({
+    '/routing/table': Object.freeze(['.id', 'name', 'fib', 'disabled', 'invalid', 'dynamic']),
+    '/routing/rule': Object.freeze(['.id', 'src-address', 'dst-address', 'interface',
+        'routing-mark', 'min-prefix', 'action', 'table', 'disabled', 'inactive', 'dynamic']),
+    '/ip/firewall/mangle': Object.freeze(['.id', 'chain', 'action', 'disabled', 'invalid', 'dynamic'])
 });
 
 class RouterOSRestError extends Error {
@@ -225,7 +236,7 @@ class RouterOSRestClient {
                     : null;
 
                 const properties =
-                    WIREGUARD_PROPERTIES[endpoint];
+                    WIREGUARD_PROPERTIES[endpoint] ?? ROUTING_PROPERTIES[endpoint];
 
                 const requestPath = properties
                     ? `/rest${endpoint}?.proplist=${properties.join(',')}`
@@ -316,8 +327,8 @@ class RouterOSRestClient {
                                 if (!valid) {
                                     return reject(
                                         new RouterOSRestError(
-                                            'Resposta WireGuard fora do formato permitido.',
-                                            'INVALID_WIREGUARD_RESPONSE'
+                                            'Resposta REST fora do formato permitido.',
+                                            ROUTING_PROPERTIES[endpoint] ? 'INVALID_ROUTING_RESPONSE' : 'INVALID_WIREGUARD_RESPONSE'
                                         )
                                     );
                                 }
@@ -389,6 +400,18 @@ class RouterOSRestClient {
 
     getRoutes() {
         return this.request('/ip/route');
+    }
+
+    getRoutingTables() {
+        return this.request('/routing/table');
+    }
+
+    getRoutingRules() {
+        return this.request('/routing/rule');
+    }
+
+    getMangleActions() {
+        return this.request('/ip/firewall/mangle');
     }
 
     getWireGuardInterfaces() {
