@@ -16,7 +16,11 @@ const EVENT_TYPES = Object.freeze([
     'link_interface_down',
     'link_internet_down',
     'link_packet_loss',
-    'link_high_latency'
+    'link_high_latency',
+    'wan_failover',
+    'wan_failback',
+    'wan_all_links_unavailable',
+    'wan_connectivity_restored'
 ]);
 
 const SEVERITIES = Object.freeze([
