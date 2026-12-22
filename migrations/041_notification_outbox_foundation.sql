@@ -63,8 +63,8 @@ CREATE INDEX idx_notification_outbox_lease
  ON public.notification_outbox(lease_until,id)
  WHERE status='leased';
 
-REVOKE ALL ON public.notification_outbox FROM PUBLIC;
-REVOKE ALL ON SEQUENCE public.notification_outbox_id_seq FROM PUBLIC;
+REVOKE ALL ON public.notification_outbox FROM PUBLIC,mikrotik_manager;
+REVOKE ALL ON SEQUENCE public.notification_outbox_id_seq FROM PUBLIC,mikrotik_manager;
 -- No grants to app, monitor, notification workers or API in this stage.
 -- Worker identity, host/peer access and permission grants need separate review.
 INSERT INTO public.schema_migrations(version)
