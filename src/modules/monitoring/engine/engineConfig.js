@@ -18,12 +18,13 @@ function readEngineConfig(env = process.env) {
     const tickMs = integer(env.MONITORING_TICK_MS, 2000, 250, 5000, 'MONITORING_TICK_MS');
     const startCadence = integer(env.MONITORING_START_CADENCE, 0, 0, 1, 'MONITORING_START_CADENCE') === 1;
     const pingParallel = integer(env.MONITORING_PARALLEL_PING, 0, 0, 1, 'MONITORING_PARALLEL_PING') === 1;
+    const wanDiagnostics = integer(env.MONITORING_WAN_DIAGNOSTICS, 0, 0, 1, 'MONITORING_WAN_DIAGNOSTICS') === 1;
     // Um lock global, um lock por equipamento, até uma conexão
     // adicional por worker para transações, mais três vagas livres.
     if (readPoolMax(env) < 2 * workers + 4) {
         throw new Error('DB_POOL_MAX insuficiente para MONITORING_WORKERS');
     }
-    return Object.freeze({ workers, tickMs, startCadence, pingParallel });
+    return Object.freeze({ workers, tickMs, startCadence, pingParallel, wanDiagnostics });
 }
 function nextAnchor(started, finished, interval, startCadence) {
     if (!startCadence) return finished;
