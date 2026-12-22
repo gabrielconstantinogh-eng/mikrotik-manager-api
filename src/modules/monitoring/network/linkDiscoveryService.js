@@ -1,4 +1,6 @@
 const net = require('node:net');
+const { inspectMainDefaultRoutes } = require('./wanRouteEvidence');
+const { discoverProbePolicy } = require('./wanPolicyDiscovery');
 
 const pool = require('../../../config/database');
 
@@ -73,7 +75,7 @@ function normalizeRoute(route) {
         immediateGateway:
             route['immediate-gw'] ?? null,
         routingTable:
-            route['routing-table'] ?? 'main',
+            route['routing-table'] ?? null,
         distance:
             Number.isFinite(distance)
                 ? distance
@@ -105,10 +107,15 @@ function discoverLink(link, addresses, routes, liveInterface) {
             (b.distance ?? Infinity)
         );
 
+    const mainRoutes = matchingRoutes.filter(route => route.routingTable === 'main');
     const preferredRoute =
-        matchingRoutes.find(route => route.active) ??
-        matchingRoutes[0] ??
+        mainRoutes.find(route => route.active) ??
+        mainRoutes[0] ??
         null;
+    // Diagnostic pings may use a dedicated route. Do not label it as main.
+    const probeRoute = preferredRoute ??
+        matchingRoutes.find(route => route.active) ??
+        matchingRoutes[0] ?? null;
 
     const sourceAddress =
         sourceAddresses.length === 1
@@ -129,7 +136,7 @@ function discoverLink(link, addresses, routes, liveInterface) {
         discoveryStatus = 'no_ipv4';
     } else if (sourceAddresses.length > 1) {
         discoveryStatus = 'ambiguous_ipv4';
-    } else if (!preferredRoute) {
+    } else if (!probeRoute) {
         discoveryStatus = 'no_default_route';
     }
 
@@ -171,7 +178,7 @@ function discoverLink(link, addresses, routes, liveInterface) {
     };
 }
 
-async function discoverLinks(equipmentId) {
+async function discoverLinks(equipmentId, { policyDiagnostics = false } = {}) {
     const id = String(equipmentId);
 
     const credentials =
@@ -252,9 +259,20 @@ async function discoverLinks(equipmentId) {
         );
     });
 
+    const mainRouteEvidence = inspectMainDefaultRoutes(routes,
+        links.map(link => ({name:link.interfaceName,interfaceId:link.interfaceId})));
+    // Scope attestation is not implemented yet. Never promote a candidate.
+    const probePolicy = policyDiagnostics && links.length === 2
+        ? await discoverProbePolicy(client, links.map(link => ({
+            name:link.interfaceName,sourceAddress:link.sourceAddress
+        })), {scopeSupported:false,routes})
+        : {status:'unknown',reason:'policy_diagnostics_disabled',pathVerified:false};
+
     return {
         equipmentId: id,
         discovered: links.length,
+        mainRouteEvidence,
+        probePolicy,
 
         interfaceObservedAt:
             interfaceObservation.observedAt,
@@ -270,5 +288,6 @@ async function discoverLinks(equipmentId) {
 }
 
 module.exports = {
-    discoverLinks
+    discoverLinks,
+    discoverLink
 };
