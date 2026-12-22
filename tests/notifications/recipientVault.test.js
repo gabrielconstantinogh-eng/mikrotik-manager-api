@@ -39,7 +39,8 @@ test('separate 32-byte encryption and lookup secrets are mandatory',()=>{
  for(const values of [
   {encryptionKey:Buffer.alloc(8),lookupKey:lookup},
   {encryptionKey:enc,lookupKey:Buffer.alloc(16)},
-  {encryptionKey:enc,lookupKey:enc}
+  {encryptionKey:enc,lookupKey:enc},
+  {encryptionKey:Buffer.alloc(32),lookupKey:lookup}
  ]) assert.throws(()=>createRecipientVault(values),/key/i);
 });
 test('rejects malformed, ambiguous, internationalized and CRLF destinations',()=>{
