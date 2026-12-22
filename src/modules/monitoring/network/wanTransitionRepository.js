@@ -1,7 +1,7 @@
 'use strict';
 // Lab-only persistence contract. Not imported by the scheduler or public API.
 const {advanceWanTransition}=require('./wanTransition');
-const {projectWanIncident}=require('../events/wanIncidentProjection');
+const {publishWanIncident}=require('../events/wanIncidentPublisher');
 const {isFreshObservation}=require('../utils/observationFreshness');
 const validId=v=>typeof v==='string'&&/^[1-9]\d{0,18}$/.test(v)&&BigInt(v)<=9223372036854775807n;
 async function persistWanTransition(database,{equipmentId,snapshot,nowMs,configurationIdentity}){
@@ -48,10 +48,10 @@ async function persistWanTransition(database,{equipmentId,snapshot,nowMs,configu
    [equipmentId,configurationIdentity,s.confirmed,s.pending,s.count,new Date(s.lastAt).toISOString()]);
   if(result.event){
    const e=result.event;
-   projectWanIncident(e); // Validate contract before recording immutable transition.
    await c.query(`INSERT INTO monitoring_wan_transitions
     (equipment_id,confirmed_at,event_type,from_state,to_state,active_interface_id)
     VALUES($1,$2,$3,$4,$5,$6)`,[equipmentId,e.confirmedAt,e.type,e.from,e.to,e.activeInterfaceId]);
+   await publishWanIncident(c,equipmentId,e);
   }
   await c.query('COMMIT');
   return {skipped:false,event:result.event};
