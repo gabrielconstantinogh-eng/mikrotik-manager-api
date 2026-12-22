@@ -32,6 +32,11 @@ BEGIN
  THEN RAISE EXCEPTION 'Invalid queued defaults'; END IF;
 
  BEGIN
+  DELETE FROM public.monitoring_events WHERE id=ev;
+  RAISE EXCEPTION 'Event source deleted while outbox depends on it';
+ EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+
+ BEGIN
   INSERT INTO public.notification_outbox
    (event_id,event_action,channel,recipient_ref,idempotency_key,expires_at)
   VALUES(ev,'occurred','telegram','1',repeat('b',64),now()+interval '1 day');
