@@ -42,7 +42,8 @@ function inspectMainDefaultRoutes(routes, interfaces, { restFlagProfile = null }
         ['blackhole', 'unreachable', 'prohibit'].some(k => flag(route, k) === true)) {
         return unknown('unsupported_route');
     }
-    if (['blackhole', 'unreachable', 'prohibit'].some(k => flag(route, k) === null)) {
+    if (['blackhole', 'unreachable', 'prohibit'].some(k =>
+        Object.hasOwn(route, k) && flag(route, k) === null)) {
         return unknown('ambiguous_route_type');
     }
     const name = resolveInterface(route['immediate-gw'], names);
