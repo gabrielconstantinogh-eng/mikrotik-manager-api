@@ -19,12 +19,12 @@ function sample(seconds,mode='primary',config=identity){
  }))}};
 }
 function harness(){
- let state=null,events=[],draft,history;
- const h={calls:[],enabled:true,alerts:true,fail:false};
+ let state=null,events=[],incidents=[],draft,history,published;
+ const h={calls:[],enabled:true,alerts:true,fail:false,failPublish:false};
  h.database={connect:async()=>({
  async query(sql,args){
   h.calls.push(sql);
-  if(sql==='BEGIN'){draft=state;history=events.slice();}
+  if(sql==='BEGIN'){draft=state;history=events.slice();published=incidents.map(i=>({...i}));}
   else if(sql.includes('FROM monitoring_settings'))return {rowCount:+h.enabled};
   else if(sql.includes('FROM monitoring_wan_transition_state'))return {rows:draft?[draft]:[]};
   else if(sql.includes('FROM monitoring_interfaces'))return {rows:['wan_primary','wan_secondary'].map((classification,i)=>({id:String(i+1),classification,present:true,disabled:false,alerts_enabled:h.alerts}))};
@@ -33,14 +33,22 @@ function harness(){
   }else if(sql.includes('INSERT INTO monitoring_wan_transitions')){
    if(h.fail)throw Error('fixture insert failure');
    history.push(args);
-  }else if(sql==='COMMIT'){state=draft;events=history;}
+  }else if(sql.includes('SELECT id FROM monitoring_events')){
+   const open=published.filter(i=>i.type==='wan_all_links_unavailable'&&i.resolved===null&&i.started<args[1]);
+   return {rowCount:open.length,rows:open};
+  }else if(sql.includes('UPDATE monitoring_events')){
+   for(const i of published)if(i.type==='wan_all_links_unavailable'&&i.resolved===null&&i.started<args[1])i.resolved=args[1];
+  }else if(sql.includes('INSERT INTO monitoring_events')){
+   if(h.failPublish)throw Error('fixture publish failure');
+   if(args[1]!=='wan_all_links_unavailable'||!published.some(i=>i.type===args[1]&&i.resolved===null))published.push({type:args[1],started:args[5],resolved:args[6]});
+  }else if(sql==='COMMIT'){state=draft;events=history;incidents=published;}
   else if(sql==='ROLLBACK'){draft=state;history=events.slice();}
   return {rowCount:1};
  },
  release(){h.calls.push('release');}
  })};
  h.run=(...args)=>persistWanTransition(h.database,sample(...args));
- h.state=()=>state;h.events=()=>events;
+ h.state=()=>state;h.events=()=>events;h.incidents=()=>incidents;
  return h;
 }
 async function baseline(h){await h.run(0);await h.run(30);}
@@ -91,4 +99,29 @@ test('event insert failure rolls back state and history',async()=>{
 test('stale snapshot skipped before database access',async()=>{
  const h=harness();const s=sample(0);s.nowMs+=60001;
  assert.equal((await persistWanTransition(h.database,s)).skipped,true);assert.equal(h.calls.length,0);
+});
+
+test('transition and incident rollback together when publication fails',async()=>{
+ const h=harness();await baseline(h);await h.run(60,'secondary');h.failPublish=true;
+ await assert.rejects(h.run(90,'secondary'),/fixture publish failure/);
+ assert.equal(h.state().pending_state,'secondary_active');
+ assert.equal(h.events().length,0);assert.equal(h.incidents().length,0);
+ h.failPublish=false;await h.run(90,'secondary');await h.run(90,'secondary');
+ assert.equal(h.events().length,1);assert.equal(h.incidents().length,1);
+});
+test('outage and confirmed recovery close the same incident',async()=>{
+ const h=harness();await baseline(h);await h.run(60,'down');await h.run(90,'down');
+ assert.equal(h.incidents()[0].resolved,null);
+ await h.run(120,'primary');assert.equal(h.incidents()[0].resolved,null);
+ await h.run(150,'primary');
+ assert.equal(h.incidents()[0].resolved,sample(150).snapshot.observedAt);
+ assert.equal(h.incidents()[1].type,'wan_connectivity_restored');
+});
+test('gap recovery needs two observations and does not fabricate transition',async()=>{
+ const h=harness();await baseline(h);await h.run(60,'down');await h.run(90,'down');
+ await h.run(120,'unknown');await h.run(300,'primary');
+ assert.equal(h.incidents()[0].resolved,null);
+ await h.run(330,'primary');
+ assert.equal(h.incidents()[0].resolved,sample(330).snapshot.observedAt);
+ assert.equal(h.events().length,1);assert.equal(h.incidents().length,1);
 });
