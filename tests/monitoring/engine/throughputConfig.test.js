@@ -4,11 +4,11 @@ const {readEngineConfig,readPoolMax,nextAnchor}=require('../../../src/modules/mo
 const Scheduler=require('../../../src/modules/monitoring/engine/monitoringScheduler');
 const {probeLink}=require('../../../src/modules/monitoring/network/linkProbeService');
 test('Configuração padrão preserva engine homologado',()=>{
-    assert.deepEqual(readEngineConfig({}),{workers:3,tickMs:2000,startCadence:false,pingParallel:false});
+    assert.deepEqual(readEngineConfig({}),{workers:3,tickMs:2000,startCadence:false,pingParallel:false,wanDiagnostics:false});
     assert.equal(readPoolMax({}),10);
 });
 test('Configuração experimental valida orçamento do pool e rejeita valores inválidos',()=>{
-    assert.deepEqual(readEngineConfig({MONITORING_WORKERS:'12',DB_POOL_MAX:'32',MONITORING_TICK_MS:'250',MONITORING_START_CADENCE:'1',MONITORING_PARALLEL_PING:'1'}),{workers:12,tickMs:250,startCadence:true,pingParallel:true});
+    assert.deepEqual(readEngineConfig({MONITORING_WORKERS:'12',DB_POOL_MAX:'32',MONITORING_TICK_MS:'250',MONITORING_START_CADENCE:'1',MONITORING_PARALLEL_PING:'1'}),{workers:12,tickMs:250,startCadence:true,pingParallel:true,wanDiagnostics:false});
     for(const env of [{MONITORING_WORKERS:'12'},{MONITORING_WORKERS:'13',DB_POOL_MAX:'40'},{DB_POOL_MAX:'9'},{MONITORING_TICK_MS:'0'},{MONITORING_START_CADENCE:'yes'}])assert.throws(()=>readEngineConfig(env));
 });
 test('Cadência de início preserva intervalo sem catch-up após coleta longa',()=>{
@@ -42,4 +42,10 @@ test('Scheduler respeita limite configurado e não sobrepõe equipamentos',async
     try{await scheduler.tick();assert.equal(scheduler.inFlight.size,12);await scheduler.tick();assert.equal(gates.length,12);}
     finally{const stop=scheduler.stop();for(const gate of gates)gate.resolve();await stop;}
     assert.equal(scheduler.inFlight.size,0);
+});
+
+test('Diagnóstico WAN é opt-in estrito',()=>{
+ assert.equal(readEngineConfig({MONITORING_WAN_DIAGNOSTICS:'1'}).wanDiagnostics,true);
+ assert.equal(readEngineConfig({MONITORING_WAN_DIAGNOSTICS:'0'}).wanDiagnostics,false);
+ assert.throws(()=>readEngineConfig({MONITORING_WAN_DIAGNOSTICS:'yes'}));
 });
