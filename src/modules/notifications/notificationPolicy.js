@@ -52,7 +52,7 @@ function decideNotification({
  if(!recovery&&previous!==null){
   if(!previous||typeof previous!=='object'||Array.isArray(previous))
    return deny('previous_invalid');
-  const at=Date.parse(previous.createdAt);
+  const at=new Date(previous.createdAt).getTime();
   if(!Number.isFinite(at)||at>nowMs)return deny('previous_invalid');
   if(!Object.hasOwn(LEVELS,previous.severity))return deny('previous_invalid');
   if(nowMs-at<cooldownMs&&LEVELS[severity]<=LEVELS[previous.severity])
