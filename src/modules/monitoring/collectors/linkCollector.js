@@ -387,14 +387,14 @@ async function storeProbeMetrics(
 }
 
 
-async function collectLinks(equipmentId) {
+async function collectLinks(equipmentId, { policyDiagnostics = false } = {}) {
     const id = String(equipmentId);
 
     const traffic =
         await collectLinkTraffic(id);
 
     const discovery =
-        await discoverLinks(id);
+        await discoverLinks(id, { policyDiagnostics });
 
     const credentials =
         await getMonitoringCredentials(id);
@@ -547,7 +547,8 @@ async function collectLinks(equipmentId) {
 
         discovered: links.length,
         probesExecuted,
-
+        mainRouteEvidence: discovery.mainRouteEvidence ?? {status:'unknown',interfaceId:null,reason:'no_links'},
+        probePolicy: discovery.probePolicy ?? {status:'unknown',reason:'no_links',pathVerified:false},
         trafficMetricsStored:
             traffic.metricsStored,
 
