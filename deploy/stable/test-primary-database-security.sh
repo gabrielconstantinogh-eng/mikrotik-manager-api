@@ -92,6 +92,10 @@ for migration in migrations/039_monitoring_wan_state.sql migrations/040_monitori
 done
 sql mikrotik_manager < tests/monitoring/network/wanState.primary.postgres.sql
 echo MKM_WAN_SCHEMA_ACL_OK
+echo '===== NOTIFICATION OUTBOX FOUNDATION ====='
+{ printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/041_notification_outbox_foundation.sql; } | sql mikrotik_manager
+sql mikrotik_manager < tests/notifications/outbox.primary.postgres.sql
+echo MKM_STAGE12_3_OUTBOX_ACL_OK
 
 # Explicit mappings for each technical OS account, including root enrollment.
 docker exec "$cid" sh -ec '
