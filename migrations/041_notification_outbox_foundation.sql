@@ -24,7 +24,7 @@ CREATE TABLE public.notification_outbox (
  channel text NOT NULL CHECK(channel IN ('telegram','email')),
  recipient_ref text NOT NULL
    CHECK(recipient_ref ~ '^[1-9][0-9]{0,18}$' AND
-         recipient_ref::numeric <= 9223372036854775807),
+         (length(recipient_ref)<19 OR recipient_ref COLLATE "C" <= '9223372036854775807')),
  idempotency_key text NOT NULL UNIQUE
    CHECK(idempotency_key ~ '^[a-f0-9]{64}$'),
  status text NOT NULL DEFAULT 'queued'
