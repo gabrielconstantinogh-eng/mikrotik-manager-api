@@ -41,3 +41,16 @@ Offline 30 s, WAN 60 s, recuperação 60 s, cooldown 30 min; lembrete opcional d
 - nenhuma alteração de rota ou credencial real; fixtures exclusivamente fictícias.
 
 Pendências desta revisão: localizar escritor de incidentes e migrations, examinar transporte e testes existentes; não houve execução de testes nem alteração de runtime. Esta documentação não é homologação ou instrução de implantação.
+
+## Subetapa 12.2 — Diagnóstico independente de gerenciamento (22/12/2026)
+
+O roadmap permanece dentro da **Etapa 12 (Notification Engine e monitoramento proativo)**. A atual implementação é o fechamento técnico da **12.2 (evidências WAN e continuidade de gerenciamento)**; **12.3** começa com outbox transacional, idempotência, anti-spam e processamento assíncrono de mensagens. Telegram e SMTP seguem em subetapas posteriores. Não classificar a análise de WireGuard/REST como Etapa 13.
+
+Foram adicionados `src/modules/monitoring/engine/managementPathDiagnosis.js` e `availabilityDiagnosticAdapter.js`, ambos puros e experimentais, sem importação no scheduler operacional, sem DDL, rede ou notificações. A avaliação separa:
+- REST: `reachable`, `unreachable`, `transport_error`, `auth_error`, `tls_error`, `api_error`, `unknown`. O erro `CONNECTION_ERROR` indica apenas destino REST não alcançado; **não equivale a falha de operadora ou de WireGuard**. Falha de socket/broker é identificada separadamente.
+- Túnel: `reachable`, `unreachable` ou `unknown`, usando somente uma observação recente explicitamente proveniente de `independent_authenticated_tunnel_probe`. Idade de handshake, keepalive e bytes provenientes do RouterOS REST (ou de uma leitura pontual do hub) não são provas de disponibilidade do túnel naquele momento. Sem probe independente, permanecer `unknown`.
+- WAN: estado proveniente unicamente de `classifyWanSnapshot`, que exige rota/escopo comprovados, observações recentes e evidência real `pathVerified=true`. Como essa comprovação ainda não existe no perfil de laboratório, a camada WAN segue `unknown` neste diagnóstico.
+
+Estados desconhecidos, observações antigas/futuras, resultados contraditórios e erros locais não podem abrir ou recuperar incidentes WAN. A propriedade `wanFailureInferredFromRest` permanece `false` por contrato. Os módulos usam os erros já existentes do cliente e de `probeAvailability` sem alterar a escrita atual de eventos `equipment_unreachable`, que representa **inacessibilidade pelo monitoramento**, não indisponibilidade da internet. A correlação independente será consumida no futuro pelo Notification Engine para suprimir cascatas sem apagar o histórico. Ela ainda **não** possui sensor autenticado independente na VPS, nem controle de cooldown, outbox ou workers.
+
+Novos testes de classificação, frescor, falha de autenticação/TLS, socket interno, `CONNECTION_ERROR`, evidência independente e adaptador de disponibilidade precisam passar pela regressão agrupada antes de serem considerados homologados. Manter a branch `feature/stage-12-notifications`, sem deploy no runtime e sem alterar `main` ou Electron.
