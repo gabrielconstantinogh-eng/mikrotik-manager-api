@@ -16,7 +16,9 @@ test('claim uses one atomic skip-locked statement scoped to the selected channel
   return {rows:[lease]};
  }),{channel:'telegram'});
  assert.equal(calls.length,1);
- assert.match(calls[0].sql,/FOR UPDATE SKIP LOCKED/);
+ assert.match(calls[0].sql,/FOR UPDATE OF o SKIP LOCKED/);
+ assert.match(calls[0].sql,/r.status='verified'/);
+ assert.match(calls[0].sql,/u.is_active=TRUE/);
  assert.match(calls[0].sql,/attempt_count<12/);
  assert.match(calls[0].sql,/status='leased'/);
  assert.equal(calls[0].params[1],LEASE_SECONDS);
