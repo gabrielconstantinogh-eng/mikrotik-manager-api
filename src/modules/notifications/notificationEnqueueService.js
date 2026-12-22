@@ -30,6 +30,12 @@ async function enqueueEligibleNotification(client,{
  if(recipientVerified!==true||alertsEnabled!==true)
   return {status:'suppressed',reason:'delivery_not_authorized'};
 
+ // PostgreSQL rejects SAVEPOINT outside an explicit transaction.
+ // The caller must keep the same transaction open through incident insert,
+ // cooldown serialization and notification insert.
+ await client.query('SAVEPOINT mkm_notification_transaction_required');
+ await client.query('RELEASE SAVEPOINT mkm_notification_transaction_required');
+
  const events=await client.query(`
   SELECT e.id::text,e.equipment_id::text,e.event_type,e.severity,
          e.started_at,e.resolved_at,s.status AS management_status,
