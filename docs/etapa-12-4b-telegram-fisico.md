@@ -1,0 +1,39 @@
+# 12.4B — Telegram com RouterOS físico
+
+Base homologada: dcb3d8e. Objetivo: observar abertura e recuperação
+reais produzidas pelo monitor existente do equipamento de laboratório,
+e entregar ambas pelo Notification Engine e Telegram.
+
+## Estratégia de isolamento
+
+A documentação das etapas 8/10 registra /opt/mkm-routeros-lab, cluster
+16/mkm_lab, banco mkm_routeros_lab, porta 55432, socket Unix, endereço
+10.10.0.4 e equipamento LAB-MIKROTIK, posteriormente LAB-FINAL (ID 3,
+reserva 4). Não presumir que esses serviços continuam ativos ou que esse
+ID continua válido. Executar preflight somente leitura primeiro.
+
+Não atualizar o checkout operacional nem o checkout físico, não aplicar
+migrations ao banco físico, não reiniciar serviços. Usar o escritor de
+eventos já ativo; ler apenas metadados confirmados de equipment_unreachable
+da origem física, em transação read-only. Espelhar a transição real e
+enfileirar no banco descartável 001–043 numa única transação de destino.
+O adaptador experimental é limitado a um equipamento, um destinatário,
+um incidente novo após armar, e sua recuperação. Não simular resultados
+de sondas nem escrever no equipamento. Não notificar WAN/failover.
+
+O bridge não é publicação transacional na origem e não é durável entre
+reinícios: a sessão descartável inteira deve ser abandonada em caso de
+falha. O hook transacional definitivo do escritor permanece para a etapa
+12.6. Não se afirma exatamente uma entrega externa. Preflight não coleta
+credenciais. Roteiro de execução física e ligação ao worker serão preparados
+após confirmar a origem ativa. Testes novos ainda não executados.
+
+## Critérios
+
+- Baseline online recente, sem incidente aberto, identidade física inequívoca.
+- Interrupção manual somente no equipamento de laboratório após armar.
+- Uma abertura real confirmada pelo monitor e entregue pelo Telegram.
+- Sem novas entregas durante a indisponibilidade observada.
+- Recuperação do acesso e resolução do mesmo evento, entrega de recuperação.
+- Encerrar sessão, revogar destinatário e remover banco descartável.
+- Não comprova falha de operadora ou isolamento WAN.
