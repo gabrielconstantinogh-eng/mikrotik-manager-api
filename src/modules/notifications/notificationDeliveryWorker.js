@@ -17,10 +17,11 @@ function createNotificationWorker({repository,deliver,channel,enabled=false}={})
   // The adapter resolves the opaque recipient inside its own authorized
   // boundary. Never copy the lease token into an external provider request.
   if(claim.channel!==channel)throw Error('Cross-channel claim refused');
-  const payload=Object.freeze({
+  if(claim.digestId!==undefined&&channel!=='email')throw Error('Cross-channel digest refused');
+  const payload=Object.freeze(claim.digestId===undefined?{
    eventId:claim.eventId,eventAction:claim.eventAction,
    channel:claim.channel,recipientRef:claim.recipientRef
-  });
+  }:{digestId:claim.digestId,channel:claim.channel,recipientRef:claim.recipientRef});
   let outcome='unknown',retryAfterSeconds;
   try{
    // Abort after 30 seconds, comfortably below the 60-second lease.

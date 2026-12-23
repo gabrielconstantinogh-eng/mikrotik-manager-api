@@ -113,3 +113,37 @@ rehearsal SQL de ACL, timezone/DST, constraints, deduplicação e opt-out
 incluído no script descartável principal. Não executados ainda.
 Migrations 001–044 somente em futura homologação descartável, nunca no
 banco operacional. main, serviços e scripts Telegram 001–043 intactos.
+
+## Lote 12.5.9 — publicação e entrega
+Migration 045 mantém outbox de eventos (041) e estende runs (044) com fila
+própria de digest, snapshot estruturado, lease, retry e ACK. Não fabricar
+eventos para relatórios. Ledger de IDs elegíveis por destinatário, sem PII;
+FK impede apagar eventos referenciados até política de retenção (12.6).
+Publicador interno exige autorização de equipamento e leitor de evidências
+confiáveis injetados; trava destinatário/preferências, valida transição e
+idade, aplica política seletiva, consulta abertura aceita e cooldown,
+correlaciona histórico confirmado (pathVerified para internet down), grava
+ledger quando digest opt-in e intenção urgente/marker na mesma transação.
+Não usar wrapper genérico de enqueue como entrada de email operacional.
+Abertura ainda pendente quando recuperação ocorre: recuperação vai ao digest,
+não há reconciliação imediata posterior; alertas são transições históricas.
+Histórico de correlação incompleto não gera alerta de recorrência.
+Digest inclui também críticos elegíveis (visão gerencial), somente eventos
+observados pelo publicador enquanto opt-in, não backfill. Resolver escopo
+explicitamente e atestar cobertura antes de materializar; sem caller real,
+não afirmar completude de coleta ou disponibilidade. Snapshot limitado,
+100 grupos exibidos e totais completos, indicação de grupos omitidos.
+Digest vazio só se send_empty. Expiração absoluta 48h desde janela;
+lease 60s, worker 30s, máximo 12 tentativas, backoff e Retry-After limitado
+pela expiração. Revalidação de vínculo, usuário, opt-in, lease e escopo antes
+do envio, sem segurar transação durante HTTP. Opt-out/revogação e mudança
+de agenda cancelam pendências/leases e limpam ledger; mudança de urgentes
+cancela apenas fila de eventos. Não pode cancelar envio já em trânsito.
+Worker compartilhado aceita digestId somente no canal email, preserva
+payload antigo de Telegram. Aceitação do Brevo é ACK interno, não inbox.
+401/403 e 400/422 são falhas de configuração/requisição retryáveis até
+limite, sem inferir destinatário inválido; resultado ambíguo pode duplicar.
+Sem idempotência externa, webhooks de bounce ou controle global de taxa.
+Integração do escritor real, resolução de escopo/evidência, retenção,
+reativação de contas, rate limit e grants mínimos permanecem para 12.6.
+Nenhum runtime ativado; migration apenas no laboratório futuro.
