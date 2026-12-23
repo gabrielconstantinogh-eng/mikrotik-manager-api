@@ -41,3 +41,36 @@ alteração Telegram, main ou produção.
 persistente, 12.5.9 adaptadores e outbox, 12.5.10 regressão, 12.5.11 envio
 real, 12.5.12 homologação física, 12.5.13 documentação. Workers permanentes
 e privilégios mínimos na 12.6; UI na 12.7.
+
+## Lote 12.5.5–12.5.7 — fundação pura
+EmailNotificationPolicy chama a política existente para autorização, silêncio,
+evidência e transição. Telegram e enfileiramento existentes não mudam. Qualidade,
+failover/failback e recuperação sem abertura aceita vão ao resumo. Falha de
+gerência e indisponibilidade WAN comprovada são urgentes; queda isolada com
+redundância comprovada vai ao resumo, mas queda crítica sem redundância
+comprovada é urgente como falha de link, sem afirmar perda total de internet.
+Opt-ins independentes; cooldown imediato não elimina histórico elegível.
+Recuperação imediata depende de aceitação anterior da abertura, não de mera
+intenção enfileirada. O futuro publicador deve resolver corrida entre abertura
+pendente e recuperação; nenhum caller integrado neste lote.
+
+CorrelationEngine conta intervalos distintos por equipamento/interface,
+unindo sintomas sobrepostos ou contíguos e deduplicando IDs. Limites
+provisórios 3 em 60min ou 5 em 24h, janela por início, histórico completo.
+Marcador persistido futuro por destinatário/link: no máximo um novo alerta
+por 24h e apenas com novo episódio; decisão conservadora, não rearmamento
+por estabilidade ainda. O repositório futuro deve carregar intervalos que
+cruzam a janela e verificar evidência histórica; não confiar em flags HTTP.
+Sem tipo WireGuard específico no schema existente.
+
+DailyDigestEngine agrega projeções previamente autorizadas e elegíveis por
+equipamento/interface/tipo, com janela semiaberta, contagens de abertura,
+resolução, transições pontuais, pendências ao fim, duração recortada e
+ordenação por gravidade. Duração é soma de incidentes por grupo, não downtime
+único nem disponibilidade; não inventar disponibilidade sem cobertura.
+Não incluir mensagens livres, IPs ou detalhes. Falha fechada se histórico
+incompleto ou escopo indevido. Ainda não há SQL, template final de digest,
+agenda, identidade persistente ou envio. Os limites de entrada não autorizam
+truncar silenciosamente resultados. Próximo lote 12.5.8–12.5.9 deve definir
+persistência, consulta histórica autorizada, deduplicação transacional e
+adaptadores. 15 testes novos de fundação; execução pendente.
