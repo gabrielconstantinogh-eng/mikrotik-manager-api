@@ -137,3 +137,21 @@ Quatro testes unitários adicionais do bridge aprovados na revisão 4aff2b8.
 Banco principal somente fonte de leitura experimental; fila, vínculo e
 entregas no banco descartável. Sem implantação de notificações em produção.
 Ver docs/etapa-12-4b-telegram-fisico.md. Próxima etapa 12.5 — e-mail.
+
+## Fechamento 12.5 — email Brevo homologado em laboratório (23/12/2026)
+
+Etapas 12.5.1–12.5.13 encerradas no escopo experimental. Ver
+[etapa-12-5-email.md](etapa-12-5-email.md) para arquitetura, decisões,
+correção do cursor e evidências. Revisão final de código 49ccfc9:
+896 testes totais, 888 aprovados, 8 condicionais ignorados, zero falhas;
+migrations 001–045 e ACL aprovadas. Homologação simulada real
+MKM_EMAIL_LIVE_LAB_OK em duas rodadas, com recebimento confirmado;
+homologação física MKM_EMAIL_PHYSICAL_LAB_OK em 5m03s, evento de origem
+#26 do LAB-MIKROTIK #4, abertura/recuperação do mesmo incidente, 30s sem
+repetição, resumo único e revogação; quatro emails recebidos. Política
+seletiva mantém qualidade e failover normal no resumo, recorrência e
+incidentes prioritários em alertas urgentes, com opt-ins separados.
+Bridge de QA somente leitura da origem, destino descartável.
+Próxima etapa 12.6: workers permanentes e integração operacional com
+privilégio mínimo, segredos, supervisão, autorização e retenção. Não
+confundir homologação de laboratório com implantação em produção.

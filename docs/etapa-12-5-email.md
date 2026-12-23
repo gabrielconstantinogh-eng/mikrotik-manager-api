@@ -233,3 +233,44 @@ Escopo atestado apenas da fixture espelhada. Revogação e reexecução sem
 duplicidade verificadas. Dois testes adicionais do bridge, execução
 pendente. Regressão completa deve ser executada antes do roteiro físico.
 Sem serviços permanentes, grants definitivos ou migrations em produção.
+
+### 12.5.12 — homologação física aprovada
+Revisão 49ccfc9b7bed93cd44e2f9790338a591bd11639d, operador reportou
+regressão final: 896 testes, 888 aprovados, 8 condicionais ignorados,
+zero falhas, duração 36,812s. Inclui correção de precisão do cursor e
+dois testes adicionais do bridge; regressão anteriormente pendente
+agora executada. Migrations 001–045 e verificações ACL aprovadas.
+LAB-MIKROTIK #4 iniciou online, sem incidentes; evento real #26
+aberto após desconexão ether1, alerta aceito pelo Brevo; 30 segundos
+offline sem nova entrega; reconexão resolveu o mesmo evento. Cursor
+avançou, resumo exclusivamente do incidente físico resolvido,
+materialização e entrega aprovadas, sem duplicação na reexecução.
+Revogação bloqueou novos envios. Operador confirmou recebimento das
+quatro mensagens (confirmação, abertura, recuperação, resumo).
+Marcador MKM_EMAIL_PHYSICAL_LAB_OK, tempo total 5m03s.
+O banco operacional foi apenas fonte de leitura do laboratório;
+o monitor operacional continuou registrando o incidente naturalmente.
+Sem implantação de migrations ou workers no banco operacional.
+
+## 12.5.13 — encerramento da integração email em laboratório
+Status: 12.5.1–12.5.13 concluídas no escopo experimental. Evidências
+consolidadas em 12.5.10–12.5.12. Telegram preservado. Brevo REST HTTPS,
+sem SMTP local; credenciais não registradas no repositório. Política
+seletiva, recorrência, destinatário verificado com opt-in, resumo
+persistente por horário/fuso, filas, leases, retries e revogação
+homologados conforme os cenários descritos. Não é autorização para
+deploy nem comprovação de entrega exatamente uma vez em falhas
+ambíguas. Não há medição de disponibilidade WAN ou WireGuard neste teste.
+
+Pendências para 12.6 (runtime operacional):
+- ligar publicadores às transações reais de monitoramento, com escopo,
+  autorização e evidência histórica confiáveis; não usar bridge de QA;
+- definir roles/grants mínimos, serviço e supervisão dos workers,
+  armazenamento de segredos, limites de envio e controle de abuso;
+- retenção do ledger/snapshots/outbox, expiração, reativação de contas,
+  reconciliação de entregas e observabilidade operacional;
+- homologar concorrência e reinícios no ambiente integrado, rever
+  política de recorrência e de cobertura antes de qualquer rollout.
+12.7: integração Electron e preferências; 12.8: homologação integrada;
+12.9: implantação controlada. WAN física e diagnóstico específico
+WireGuard continuam fora do escopo aprovado. main e produção intactas.
