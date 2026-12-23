@@ -105,3 +105,11 @@ o retry_after por entrega persiste. Entrega externa pode duplicar sob
 resultado ambíguo. Os oito testes condicionais da regressão não foram
 executados. Nenhuma evidência física WAN decorre do cenário sintético.
 Nenhuma promoção a main ou mudança de produção; próxima etapa 12.5 (e-mail).
+
+## Complemento 12.4B — teste físico aprovado
+
+O ensaio 025829a confirmou abertura e resolução do incidente real #25 do
+LAB-MIKROTIK #4, dois alertas recebidos no celular e 30s offline sem repetição.
+Marcador MKM_TELEGRAM_PHYSICAL_LAB_OK, duração 3m38s. Ver
+[homologação física](etapa-12-4b-telegram-fisico.md) para estratégia read-only,
+espelhamento descartável e limites. Não equivale a implantação permanente.

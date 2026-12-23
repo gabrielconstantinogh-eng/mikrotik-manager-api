@@ -127,3 +127,13 @@ ACK e revogação. Isso encerra 12.4 no escopo experimental e valida o uso da
 fundação 12.3 nesse fluxo. Ver docs/etapa-12-4-telegram.md para limites e
 pendências. Não equivale à ativação operacional, nem à prova física de WAN.
 Próxima subetapa: 12.5, e-mail; manter main e produção intactas.
+
+## Fechamento 12.4B — prova física complementar
+
+Operador confirmou revisão 025829a, MKM_TELEGRAM_PHYSICAL_LAB_OK em 3m38s,
+e recebimento de ambos os alertas. LAB-MIKROTIK #4, evento real #25 aberto
+e resolvido após desconexão/reconexão física. Sem repetição em 30s offline.
+Quatro testes unitários adicionais do bridge aprovados na revisão 4aff2b8.
+Banco principal somente fonte de leitura experimental; fila, vínculo e
+entregas no banco descartável. Sem implantação de notificações em produção.
+Ver docs/etapa-12-4b-telegram-fisico.md. Próxima etapa 12.5 — e-mail.

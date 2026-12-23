@@ -62,4 +62,30 @@ incidentes normalmente; a origem não é totalmente descartável. Não usar
 em equipamento que atende tráfego de terceiros. O teste não prova cooldown
 entre dois incidentes distintos nem WAN/failover. IDs espelhados são locais
 à instância descartável; cabeçalho identifica a origem real #4.
-Roteiro novo ainda não executado.
+Roteiro executado com sucesso conforme evidências abaixo.
+
+## Homologação física concluída
+
+Revisão 025829a5d77a3e2bbef462320824531fe0ecdcb5, branch feature/stage-12-notifications.
+O operador reportou execução de test-telegram-physical-live-lab.sh em 3m38s,
+marcador MKM_TELEGRAM_PHYSICAL_LAB_OK e recebimento dos dois alertas no celular.
+Baseline online do LAB-MIKROTIK #4 (10.11.0.4), sem incidentes. Após desconexão
+física de ether1, o monitor existente abriu o evento de origem #25; a ponte
+espelhou a abertura, enfileirou e confirmou a entrega. Durante 30 segundos
+adicionais offline não houve novos jobs nem entregas. Após reconexão, o mesmo
+evento #25 foi resolvido e o alerta de recuperação entregue. Duas entregas
+confirmadas no banco descartável, destinatário revogado. Preparação e testes
+SQL 001–043 aprovados no ensaio; quatro testes unitários do bridge aprovados
+na rodada anterior (4aff2b8). A regressão completa anterior permanece 832/840,
+zero falhas, oito ignorados; não foi reexecutada após adicionar o bridge.
+
+**12.4B homologada no cenário físico de perda e recuperação de comunicação.**
+Não houve migração nem mudança de configuração da produção; o monitor principal
+registrou o incidente real no histórico normal. A origem foi lida com consultas
+fixas read-only usando identidade peer administrativa, não role dedicada.
+A ponte experimental não substitui publicação transacional na origem, não
+é serviço permanente nem prova cooldown entre incidentes distintos, isolamento
+WAN/failover ou entrega exatamente uma vez. Limpeza do container prevista no
+trap do script, sem verificação independente posterior. Não registrar tokens,
+desafios ou identificadores externos. Manter main e runtime intactos.
+Próxima etapa: 12.5 (e-mail); integração operacional definitiva em 12.6.
