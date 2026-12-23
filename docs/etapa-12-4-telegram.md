@@ -1,4 +1,4 @@
-# Etapa 12.4 — Telegram (experimental)
+# Etapa 12.4 — Telegram (homologado em laboratório; não implantado)
 
 Bot API via HTTPS, fetch nativo, sem dependência nova. Teste real getMe,
 getUpdates e sendMessage confirmado pelo operador em 22/12/2026. Cliente
@@ -20,11 +20,10 @@ e parser: 16 testes aprovados no laboratório, commit 8b675cf.
   livres de eventos, endereços ou segredos. Horário UTC por enquanto.
 - Falha de gerenciamento não é prova de falha da WAN.
 
-## Pendências antes da homologação
+## Pendências antes da implantação
 
-Regressão e teste real de
-vinculação e entrega. A etapa 12.6 tratará processos e privilégios de
-runtime. Nenhum grant, endpoint ou serviço ativo; migration 043 experimental.
+A etapa 12.6 tratará processos e privilégios de runtime. Nenhum grant,
+endpoint ou serviço ativo; migration 043 homologada somente em laboratório.
 Não usar o token real em testes unitários, logs, commits ou fixtures.
 
 ## Envio e renovação de desafios
@@ -36,8 +35,7 @@ não reenvia automaticamente; aguarda expiração de 10 minutos. Renovação
 somente para destinatário pendente do próprio usuário ativo, com prova
 expirada e não consumida. O orçamento de tentativas não é reiniciado durante
 a validade. Não há rate limit global de novos cadastros neste lote; deve
-existir antes da exposição HTTP. Testes unitários adicionados, ainda não
-homologados. Nenhuma mudança de schema ou runtime.
+existir antes da exposição HTTP. Testes unitários aprovados na regressão agrupada. Nenhuma mudança de schema ou runtime.
 
 ## Long polling (migration 043)
 
@@ -52,7 +50,7 @@ Backoff exponencial limitado a 300s para falhas comuns; 429 respeita retry_after
 em memória. Reinício perde o backoff; persistência operacional pendente.
 Lock local ao mesmo banco, não protege de consumidores externos usando o token.
 Sem resposta automática a /start ou /confirm nesta fase. Sem grants de runtime.
-Teste SQL de ACL/rollback incluído no laboratório isolado; testes ainda pendentes.
+Teste SQL de ACL/rollback aprovado no laboratório isolado.
 
 ## Delivery adapter
 
@@ -71,7 +69,7 @@ transporte incerto: UNKNOWN_OUTCOME. Não há exatamente uma entrega externa.
 O retry_after válido é persistido em next_attempt_at como mínimo do backoff,
 limitado pela expiração do job. Não é um bloqueio global do bot; a política
 global entre polling, enrollment e entregas fica para controles operacionais.
-Sem novas migrations ou ativação do runtime. Testes ainda não executados.
+Sem novas migrations ou ativação do runtime. Testes aprovados na regressão agrupada.
 
 ## Homologação automatizada (22/12/2026)
 
@@ -84,4 +82,26 @@ prefixo de laboratório no transporte. Não inicia o coletor nem serviços.
 Usar somente o bot dedicado ao laboratório: getUpdates confirma mensagens
 anteriores, portanto não executar contra bot operacional. O roteiro usa
 superusuário somente no container descartável; não homologa grants de runtime.
-Teste real ainda pendente.
+## Homologação real (22/12/2026 BRT; 23/12/2026 UTC)
+
+Revisão dc03884bed17f319ddcde80149253a62fb58cb24. Operador executou
+deploy/stable/test-telegram-live-lab.sh em 2m39s e reportou o marcador
+MKM_TELEGRAM_LIVE_LAB_OK, além de confirmar o recebimento no celular.
+Identidade do bot, descoberta privada, envio do desafio, confirmação pelo
+long polling com opt-in ainda falso, habilitação explícita, evento sintético
+de inacessibilidade de gerenciamento, enqueue autorizado, entrega via worker,
+ACK persistido, ausência de entregas elegíveis restantes e revogação do
+destinatário foram comprovados. Evento #4, equipamento fictício #7, timestamp
+2026-12-23T01:52:47.736Z. Não registrar nonce, código de confirmação,
+identificador externo do chat ou credenciais na documentação.
+
+**12.4 encerrada no escopo de laboratório.** Permanecem pendentes: integração
+com escritor/scheduler real, operação com grants mínimos, controle global de
+taxa, retenção de recibos/outbox, configuração operacional de segredos,
+revisão de autorização por equipamento antes de ampliar escopo de acesso,
+UX de vinculação e respostas do bot, e ensaio integrado/implantação nas
+etapas 12.6–12.9. O backoff do polling não persiste entre reinícios;
+o retry_after por entrega persiste. Entrega externa pode duplicar sob
+resultado ambíguo. Os oito testes condicionais da regressão não foram
+executados. Nenhuma evidência física WAN decorre do cenário sintético.
+Nenhuma promoção a main ou mudança de produção; próxima etapa 12.5 (e-mail).

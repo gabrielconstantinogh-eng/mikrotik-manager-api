@@ -114,3 +114,16 @@ O módulo `recipientProofService.js` consome internamente um desafio canônico d
 Esse verificador **não envia** o token, não implementa bot Telegram, link HTTPS de e-mail, autenticação dos callbacks ou permissões de API. Só deve ser conectado depois que o desafio tiver sido entregue ao endereço realmente registrado, nunca devolvido ao frontend como resposta do cadastro. Quando o provedor devolver uma resposta, será necessário testar assinatura/origem da atualização, replay, rate limiting, expiração, cancelamentos e isolamento entre contas. Não marcar essa etapa como canal operacional finalizado.
 
 O teste de PostgreSQL descartável agora executa em sequência: migrations 039, 040, 041, 042, ACL da outbox, ciclo de lease/retry, ACL e constraints dos destinatários. **Nenhuma dessas migrations foi aplicada ao banco operacional.**
+
+## Fechamento 12.3 / 12.4 — Telegram homologado em laboratório (22/12/2026 BRT)
+
+Revisões 448a8e2 (regressão) e dc03884 (roteiro real): operador reportou
+53/53 testes específicos Telegram, 832 aprovados de 840 na API, zero falhas,
+oito condicionais ignorados. Migrations 001–043, ACLs e isolamento de banco
+aprovados no PostgreSQL descartável. O roteiro real retornou
+MKM_TELEGRAM_LIVE_LAB_OK e a mensagem simulada chegou ao celular. O fluxo
+incluiu prova de posse, opt-in, Notification Engine, Outbox, worker, entrega,
+ACK e revogação. Isso encerra 12.4 no escopo experimental e valida o uso da
+fundação 12.3 nesse fluxo. Ver docs/etapa-12-4-telegram.md para limites e
+pendências. Não equivale à ativação operacional, nem à prova física de WAN.
+Próxima subetapa: 12.5, e-mail; manter main e produção intactas.
