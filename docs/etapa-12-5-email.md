@@ -197,3 +197,18 @@ alertas anteriores reproduzidos com transporte simulado, sem reenvio.
 Reexecução verifica cursor, materialização, entrega e revogação.
 Diagnóstico sanitizado inclui código permitido. Correção aguarda execução;
 não declarar 12.5.11 concluída antes do recebimento do resumo.
+
+### 12.5.11 — homologação real aprovada
+Revisão 85d82a3c37bbf665210700ffbdacc3ef321adc5f, execução --digest-only
+informada pelo operador: 8/8 testes do agendador, zero falhas; migrations
+001–045 e ACL aprovadas; cursor avançado e identidade diária única;
+materialização e entrega real do resumo, reexecução sem duplicidade;
+revogação e bloqueio de novos envios. Marcador MKM_EMAIL_LIVE_LAB_OK.
+Tempo total 1m51s. Operador confirmou recebimento das duas mensagens.
+Combinadas com a primeira execução (quatro mensagens reais recebidas),
+as evidências cobrem confirmação, abertura, recuperação, recorrência e
+resumo. Nesta segunda execução, alertas urgentes usaram transporte simulado.
+A correção passou no teste direcionado; causa original permanece provável,
+não isolada experimentalmente. Regressão completa anterior em f7a578b;
+não reexecutada integralmente após a correção. Sem implantação, sem
+alteração do banco operacional. Próxima etapa 12.5.12: LAB-MIKROTIK físico.
