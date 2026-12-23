@@ -22,8 +22,7 @@ e parser: 16 testes aprovados no laboratório, commit 8b675cf.
 
 ## Pendências antes da homologação
 
-Resolução autorizada de destinatários e
-eventos no worker, retry_after persistido, regressão e teste real de
+Regressão e teste real de
 vinculação e entrega. A etapa 12.6 tratará processos e privilégios de
 runtime. Nenhum grant, endpoint ou serviço ativo; migration 043 experimental.
 Não usar o token real em testes unitários, logs, commits ou fixtures.
@@ -54,3 +53,22 @@ em memória. Reinício perde o backoff; persistência operacional pendente.
 Lock local ao mesmo banco, não protege de consumidores externos usando o token.
 Sem resposta automática a /start ou /confirm nesta fase. Sem grants de runtime.
 Teste SQL de ACL/rollback incluído no laboratório isolado; testes ainda pendentes.
+
+## Delivery adapter
+
+O worker injeta a identidade e token da lease somente no contexto interno
+do adaptador. O payload opaco permanece inalterado. A consulta exige lease
+válida, não expirada, canal correto, destinatário habilitado e verificado,
+usuário ativo e correspondência exata do evento/ação/destinatário.
+O adaptador abre o vault e formata apenas os campos permitidos. Não envia
+token da lease, detalhes livres ou conteúdo do banco ao provedor.
+A leitura autorizada é imediatamente anterior à entrega, sem manter lock
+durante HTTP; opt-out concorrente não pode cancelar envio já em andamento.
+Eventos são renderizados como transições históricas (não como estado atual).
+Não há ainda ACL por equipamento; o escopo de usuários é o da etapa 12.3.
+HTTP 400/403: rejeição permanente; credencial inválida: falha temporária;
+transporte incerto: UNKNOWN_OUTCOME. Não há exatamente uma entrega externa.
+O retry_after válido é persistido em next_attempt_at como mínimo do backoff,
+limitado pela expiração do job. Não é um bloqueio global do bot; a política
+global entre polling, enrollment e entregas fica para controles operacionais.
+Sem novas migrations ou ativação do runtime. Testes ainda não executados.

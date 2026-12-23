@@ -116,3 +116,19 @@ test('enqueue refuses invalid expiry and IDs without connecting',async()=>{
  await assert.rejects(insertIntent(fail,{eventId:'01',eventAction:'opened',
   channel:'email',recipientRef:'2',expiresAt:'2027-01-01T00:00:00Z'}),/Invalid eventId/);
 });
+
+test('reject persists retry_after as a minimum backoff until job expiry',async()=>{
+ const calls=[];
+ await reject(db(async(sql,args)=>{calls.push({sql,args});return {rows:[]};}),
+  {id:'4',token,errorCode:'RATE_LIMITED',retryAfterSeconds:180});
+ assert.equal(calls[0].args[4],180);
+ assert.match(calls[0].sql,/GREATEST\(\$5::double precision/);
+ assert.match(calls[0].sql,/expires_at-statement_timestamp/);
+});
+test('reject validates provider delay before SQL',async()=>{
+ const fail=db(async()=>{throw Error('db accessed');});
+ for(const retryAfterSeconds of [-1,1.5,Infinity,'30']){
+  await assert.rejects(reject(fail,{id:'4',token,errorCode:'RATE_LIMITED',retryAfterSeconds}),/Invalid retry delay/);
+ }
+ await assert.rejects(reject(fail,{id:'4',token,errorCode:'UNKNOWN_OUTCOME',retryAfterSeconds:30}),/Invalid retry delay/);
+});

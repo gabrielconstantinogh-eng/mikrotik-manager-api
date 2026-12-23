@@ -115,9 +115,13 @@ async function acknowledge(db,{id,token}={}){
  `,[deliveryId(id),leaseToken(token)]);
  return res.rowCount===1;
 }
-async function reject(db,{id,token,errorCode}={}){
+async function reject(db,{id,token,errorCode,retryAfterSeconds=0}={}){
  requireDb(db);
  if(!ERROR_CODES.has(errorCode))throw Error('Invalid delivery error');
+ if(!Number.isSafeInteger(retryAfterSeconds)||retryAfterSeconds<0||
+    (retryAfterSeconds>0&&errorCode!=='RATE_LIMITED'))
+  throw Error('Invalid retry delay');
+ const delay=retryAfterSeconds;
  const permanent=PERMANENT.has(errorCode);
  const res=await db.query(`
   UPDATE public.notification_outbox SET
@@ -129,13 +133,15 @@ async function reject(db,{id,token,errorCode}={}){
     WHEN expires_at<=statement_timestamp() OR $3::boolean
          OR attempt_count>=12 THEN next_attempt_at
     ELSE statement_timestamp()+make_interval(secs =>
-       LEAST(3600.0,30.0*power(2.0,(attempt_count-1)::double precision))) END,
+       LEAST(GREATEST(0,EXTRACT(EPOCH FROM (expires_at-statement_timestamp())))::double precision,
+       GREATEST($5::double precision,
+       LEAST(3600.0,30.0*power(2.0,(attempt_count-1)::double precision))))) END,
    lease_token=NULL,lease_until=NULL,last_error_code=$4,
    updated_at=statement_timestamp()
   WHERE id=$1::bigint AND lease_token=$2::uuid AND status='leased'
     AND lease_until>statement_timestamp()
   RETURNING id::text,status,next_attempt_at
- `,[deliveryId(id),leaseToken(token),permanent,errorCode]);
+ `,[deliveryId(id),leaseToken(token),permanent,errorCode,delay]);
  return res.rows[0]??null;
 }
 // Reconcile bounded number of old/expired jobs. Does not delete records.

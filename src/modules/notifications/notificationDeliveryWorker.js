@@ -21,7 +21,7 @@ function createNotificationWorker({repository,deliver,channel,enabled=false}={})
    eventId:claim.eventId,eventAction:claim.eventAction,
    channel:claim.channel,recipientRef:claim.recipientRef
   });
-  let outcome='unknown';
+  let outcome='unknown',retryAfterSeconds;
   try{
    // Abort after 30 seconds, comfortably below the 60-second lease.
    // Actual provider adapters must honor AbortSignal. A late/ambiguous
@@ -31,7 +31,8 @@ function createNotificationWorker({repository,deliver,channel,enabled=false}={})
    let result;
    try{
     result=await Promise.race([
-     Promise.resolve().then(()=>deliver(payload,{signal:controller.signal})),
+     Promise.resolve().then(()=>deliver(payload,{signal:controller.signal,
+      lease:Object.freeze({id:claim.id,token:claim.leaseToken})})),
      new Promise((_,reject)=>controller.signal.addEventListener('abort',
       ()=>reject(Error('Delivery timed out')),{once:true}))
     ]);
@@ -39,7 +40,11 @@ function createNotificationWorker({repository,deliver,channel,enabled=false}={})
 
    if(result&&typeof result==='object'&&[
     'delivered','temporary_failure','rate_limited','permanent_failure'
-   ].includes(result.outcome)) outcome=result.outcome;
+   ].includes(result.outcome)){
+    outcome=result.outcome;
+    if(outcome==='rate_limited'&&Number.isSafeInteger(result.retryAfterSeconds)&&
+       result.retryAfterSeconds>0)retryAfterSeconds=result.retryAfterSeconds;
+   }
   }catch{
    // The provider may have accepted the message before the error. Mark
    // UNKNOWN_OUTCOME, never claim exactly-once external delivery.
@@ -53,7 +58,8 @@ function createNotificationWorker({repository,deliver,channel,enabled=false}={})
   const code=outcome==='permanent_failure'?'PROVIDER_REJECTED':
    outcome==='rate_limited'?'RATE_LIMITED':
    outcome==='temporary_failure'?'CHANNEL_UNAVAILABLE':'UNKNOWN_OUTCOME';
-  const result=await repository.reject({...key,errorCode:code});
+  const result=await repository.reject({...key,errorCode:code,
+   ...(retryAfterSeconds===undefined?{}:{retryAfterSeconds})});
   return {status:result?.status??'lease_lost'};
  }
  return Object.freeze({runOnce});
