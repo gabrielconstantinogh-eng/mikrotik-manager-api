@@ -72,3 +72,16 @@ O retry_after válido é persistido em next_attempt_at como mínimo do backoff,
 limitado pela expiração do job. Não é um bloqueio global do bot; a política
 global entre polling, enrollment e entregas fica para controles operacionais.
 Sem novas migrations ou ativação do runtime. Testes ainda não executados.
+
+## Homologação automatizada (22/12/2026)
+
+Operador confirmou commit 448a8e2: 53/53 testes Telegram, regressão 832/840
+(8 ignorados, zero falhas), migrations e ACL aprovadas no PostgreSQL descartável.
+O roteiro manual deploy/stable/test-telegram-live-lab.sh reproduz a preparação
+isolada do banco e executa vinculação e entrega reais com dados sintéticos.
+A descoberta usa nonce aleatório em conversa privada. O evento enviado recebe
+prefixo de laboratório no transporte. Não inicia o coletor nem serviços.
+Usar somente o bot dedicado ao laboratório: getUpdates confirma mensagens
+anteriores, portanto não executar contra bot operacional. O roteiro usa
+superusuário somente no container descartável; não homologa grants de runtime.
+Teste real ainda pendente.
