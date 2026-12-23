@@ -3,6 +3,10 @@
 set +x
 set -Eeuo pipefail
 umask 077
+mode="${1:-}"
+case "$mode" in ''|--digest-only) ;; *) exit 2;; esac
+max_real=5
+if [[ "$mode" = --digest-only ]]; then max_real=2; fi
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 test "$(id -u)" = 0
 test ! -e .env
@@ -120,16 +124,16 @@ sql mikrotik_manager < tests/notifications/digestSchedule.primary.postgres.sql
 { printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/045_email_delivery_outbox.sql; } | sql mikrotik_manager
 sql mikrotik_manager < tests/notifications/emailDelivery.primary.postgres.sql
 
-echo '===== TESTE REAL BREVO (MAXIMO 5 MENSAGENS) ====='
+echo "===== TESTE REAL BREVO (MAXIMO $max_real MENSAGENS) ====="
 read -rsp 'Chave API do Brevo: ' BREVO_API_KEY </dev/tty
 echo
 read -rp 'Remetente verificado no Brevo: ' BREVO_SENDER </dev/tty
 read -rp 'Seu email destinatario de teste: ' BREVO_RECIPIENT </dev/tty
-read -rp 'Confirma envio de ate 5 emails para seu endereco? Digite SIM: ' confirm </dev/tty
+read -rp "Confirma envio de ate $max_real emails para seu endereco? Digite SIM: " confirm </dev/tty
 test "$confirm" = SIM
 export BREVO_API_KEY BREVO_SENDER BREVO_RECIPIENT
 export MKM_EMAIL_LAB_SOCKET="$socket_dir/pg"
 export MKM_EMAIL_LAB_PASSWORD="$password"
-node deploy/stable/email-live-lab.js
+node deploy/stable/email-live-lab.js "$mode"
 unset BREVO_API_KEY BREVO_SENDER BREVO_RECIPIENT MKM_EMAIL_LAB_PASSWORD
 echo MKM_EMAIL_LIVE_LAB_OK

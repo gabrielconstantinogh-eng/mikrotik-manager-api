@@ -17,6 +17,8 @@ const {createDigestDeliveryAdapter}=require(root+'digest/digestDeliveryAdapter')
 const {createNotificationWorker}=require(root+'notificationDeliveryWorker');
 const urgentRepo=require(root+'notificationOutboxRepository');
 const digestRepo=require(root+'digest/digestOutboxRepository');
+const digestOnly=process.argv[2]==='--digest-only';
+const maxReal=digestOnly?2:5;
 let pool,stage='guard',sent=0;
 async function tx(work){
  const c=await pool.connect();
@@ -57,7 +59,7 @@ async function main(){
  delete process.env.MKM_EMAIL_LAB_PASSWORD;
  let attempts=0;
  const brevo={async sendMessage(args){
-  assert.equal(args.to,destination);assert.ok(++attempts<=5);
+  assert.equal(args.to,destination);assert.ok(++attempts<=maxReal);
   try{
    const result=await client.sendMessage({...args,subject:'[LAB SIMULADO] '+args.subject,
     text:'TESTE DE LABORATÓRIO — EVENTOS SIMULADOS\n\n'+args.text,
@@ -96,7 +98,12 @@ async function main(){
  const resolveScope=async(_db,s)=>({historyComplete:s.recipientId===recipientId,equipmentIds:s.recipientId===recipientId?[eq]:[]});
  const publish=createEmailEventPublisher({authorizeEquipment,readEvidence:async(_db,s)=>({
   pathVerified:s.equipmentId===eq,routeScopeVerified:s.equipmentId===eq,redundancyVerified:s.equipmentId===eq,historyComplete:s.equipmentId===eq})});
- const urgent=worker(urgentRepo,createEmailDeliveryAdapter({db:pool,vault,brevo,authorizeEquipment}));
+ // In digest-only replay, earlier urgent scenarios use an explicitly simulated
+ // provider acceptance; no external alert is repeated.
+ const urgentTransport=digestOnly?{async sendMessage(args){
+  assert.equal(args.to,destination);return {status:'accepted'};
+ }}:brevo;
+ const urgent=worker(urgentRepo,createEmailDeliveryAdapter({db:pool,vault,brevo:urgentTransport,authorizeEquipment}));
  const digest=worker(digestRepo,createDigestDeliveryAdapter({db:pool,vault,brevo,resolveScope}));
  async function open(type,severity,link=false){
   return tx(async c=>{
@@ -122,7 +129,7 @@ async function main(){
  stage='urgent_recovery';
  assert.equal((await resolve(outage.eventId)).status,'enqueued');
  assert.equal((await urgent.runOnce()).status,'delivered');
- console.log('OK: abertura e recuperação aceitas pelo Brevo, sem duplicidade na fila.');
+ console.log(digestOnly?'OK: abertura e recuperação reproduzidas com transporte simulado.':'OK: abertura e recuperação aceitas pelo Brevo, sem duplicidade na fila.');
  stage='minor_events';
  for(const type of ['link_high_latency','link_packet_loss']){
   const e=await open(type,'warning',true);
@@ -147,13 +154,17 @@ async function main(){
  // Accelerate only the isolated lab cursor. Real scheduler computes next
  // boundary; no clock changes, no waiting until the configured wall hour.
  await pool.query(`UPDATE public.notification_email_preferences SET
- window_start_at=statement_timestamp()-interval '1 hour',
- next_due_at=statement_timestamp(),
+ window_start_at=date_trunc('milliseconds',statement_timestamp())-interval '1 hour',
+ next_due_at=date_trunc('milliseconds',statement_timestamp()),
  next_local_date=(statement_timestamp() AT TIME ZONE timezone)::date
  WHERE recipient_id=$1`,[recipientId]);
  const scheduler=createDigestScheduler({pool,enabled:true});
- assert.equal((await scheduler.runOnce()).pending,1);
- assert.equal((await scheduler.runOnce()).pending,0);
+ const scheduled=await scheduler.runOnce();
+ assert.equal(scheduled.pending,1);
+ const repeated=await scheduler.runOnce();
+ assert.equal(repeated.pending,0);
+ assert.equal(repeated.duplicate,0);
+ console.log('OK: cursor avançado e identidade diária única.');
  stage='digest_materialize';
  const materializer=digestRepo.createDigestMaterializer({pool,resolveScope,enabled:true});
  const materialized=await materializer.runOnce();assert.equal(materialized.status,'queued');
@@ -171,9 +182,14 @@ async function main(){
  assert.equal((await tx(c=>changeRecipientState(c,{actorUserId:user,recipientId,operation:'revoke'}))).status,'revoked');
  assert.equal((await tx(c=>publish(c,{eventId:recurring.eventId,eventAction:'opened',recipientId}))).status,'suppressed');
  assert.equal((await urgent.runOnce()).status,'idle');assert.equal((await digest.runOnce()).status,'idle');
- assert.equal(sent,5);assert.equal(attempts,5);
+ assert.equal(sent,maxReal);assert.equal(attempts,maxReal);
  console.log('OK: revogação bloqueou novas entregas.');
- console.log('Brevo aceitou 5 mensagens. Confirme o recebimento das 5 na caixa de entrada.');
+ console.log('Brevo aceitou '+maxReal+' mensagens. Confirme o recebimento na caixa de entrada.');
 }
-main().catch(()=>{console.error('FALHA NA ETAPA: '+stage+' | aceitas: '+sent);process.exitCode=1;})
+main().catch(error=>{
+ // Only allowlisted diagnostics; never dump assertion values, SQL or secrets.
+ const code=typeof error?.code==='string'&&/^(ERR_ASSERTION|[0-9A-Z]{5})$/.test(error.code)?error.code:'UNCLASSIFIED';
+ console.error('FALHA NA ETAPA: '+stage+' | aceitas: '+sent+' | codigo: '+code);
+ process.exitCode=1;
+})
  .finally(async()=>{if(pool)await pool.end();});

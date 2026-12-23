@@ -4,9 +4,10 @@ const {createDigestScheduleRepository,validatePreferences}=require('../../src/mo
 const {createDigestScheduler}=require('../../src/modules/notifications/digest/digestScheduler');
 const preferences={urgentEnabled:true,digestEnabled:true,sendEmpty:false,localTime:'18:00',timezone:'America/Sao_Paulo'};
 const now='2026-12-23T21:05:00.000Z',due='2026-12-23T21:00:00.000Z',start='2026-12-22T21:00:00.000Z',next='2026-12-24T21:00:00.000Z';
-function fixture({authorized=true,old=true,duplicate=false,expired=false,failAdvance=false,notDue=false}={}){
+function fixture({authorized=true,old=true,duplicate=false,expired=false,failAdvance=false,notDue=false,precise=false}={}){
  const calls=[];const p={urgent_enabled:true,digest_enabled:true,send_empty:false,local_time:'18:00:00',
  timezone:'America/Sao_Paulo',window_start_at:start,next_due_at:due,next_local_date:'2026-12-23',
+ ...(precise?{next_due_exact:'2026-12-23 21:00:00.000123+00',window_start_exact:'2026-12-22 21:00:00.000456+00'}:{}),
  now_at:expired?'2026-12-26T00:00:00Z':notDue?'2026-12-23T20:00:00Z':now};
  const c={async query(sql,args){
   calls.push({sql,args});
@@ -71,4 +72,14 @@ test('failure advancing cursor rolls back inserted identity',async()=>{
  const f=fixture({failAdvance:true});
  await assert.rejects(createDigestScheduler({pool:f.pool,enabled:true}).runOnce(),/transaction failed/);
  assert.ok(f.calls.some(x=>x.sql==='ROLLBACK'));assert.ok(!f.calls.some(x=>x.sql==='COMMIT'));
+});
+
+test('scheduler preserves PostgreSQL microsecond cursor for insert and compare',async()=>{
+ const f=fixture({precise:true});
+ assert.equal((await createDigestScheduler({pool:f.pool,enabled:true}).runOnce()).pending,1);
+ const insert=f.calls.find(x=>x.sql.includes('INSERT INTO public.notification_digest_runs'));
+ const update=f.calls.find(x=>x.sql.includes('UPDATE public.notification_email_preferences'));
+ assert.equal(insert.args[4],'2026-12-22 21:00:00.000456+00');
+ assert.equal(insert.args[5],'2026-12-23 21:00:00.000123+00');
+ assert.equal(update.args[1],insert.args[5]);
 });

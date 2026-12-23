@@ -46,7 +46,7 @@ async function lockRecipient(c,{recipientId,actorUserId=null,skipLocked=false}){
 async function readLockedPreferences(c,recipientId){
  const result=await c.query(`
  SELECT urgent_enabled,digest_enabled,send_empty,local_time::text,timezone,
- window_start_at,next_due_at,next_local_date::text,statement_timestamp() AS now_at
+ window_start_at,next_due_at,next_due_at::text AS next_due_exact,window_start_at::text AS window_start_exact,next_local_date::text,statement_timestamp() AS now_at
  FROM public.notification_email_preferences WHERE recipient_id=$1::bigint FOR UPDATE
  `,[recipientId]);
  return result.rows[0]??null;

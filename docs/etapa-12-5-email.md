@@ -181,3 +181,19 @@ Não testa coletor real, entrega efetiva na caixa de entrada (operador
 confirma), nem privilégios definitivos do worker (laboratório usa postgres).
 Não tenta novamente automaticamente em erro de envio. Roteiro preparado,
 execução pendente. Sem mudança main/produção.
+
+### 12.5.11 — primeira execução parcial e correção
+Operador confirmou recebimento das quatro mensagens (confirmação,
+abertura, recuperação, recorrência). Migrations e ACL 001–045 aprovadas;
+latência/perda de pacotes não geraram alertas urgentes. Falha em
+digest_schedule, antes do quinto envio. Causa provável por inspeção:
+cursor acelerado usava statement_timestamp() com microssegundos,
+pg Date perde precisão e o UPDATE compara com valor truncado. O log
+original não distingue a exceção, portanto diagnóstico não confirmado.
+Corrigido cursor SQL exato para INSERT e UPDATE, fixture acelerada
+normalizada em milissegundos e teste unitário adicional. Modo
+--digest-only repete verificação real e resumo (máximo 2 mensagens);
+alertas anteriores reproduzidos com transporte simulado, sem reenvio.
+Reexecução verifica cursor, materialização, entrega e revogação.
+Diagnóstico sanitizado inclui código permitido. Correção aguarda execução;
+não declarar 12.5.11 concluída antes do recebimento do resumo.

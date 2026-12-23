@@ -17,18 +17,22 @@ function createDigestScheduler({pool,enabled=false}={}){
    if(due>now)return 'not_due';
    if(due<=start||due-start>26*3600000)throw Error('Invalid stored window');
    const next=await nextBoundary(c,{anchor:due,timezone:p.timezone,localTime:p.local_time});
+   // pg Date truncates microseconds. Preserve the exact locked SQL values
+   // for persisted boundaries and the optimistic cursor comparison.
+   const exactDue=p.next_due_exact??due.toISOString();
+   const exactStart=p.window_start_exact??start.toISOString();
    const status=now-due>MAX_CATCHUP_MS?'skipped_expired':'pending';
    const inserted=await c.query(`
     INSERT INTO public.notification_digest_runs(recipient_id,local_date,timezone,local_time,
      window_start,window_end,send_empty,status)
     VALUES($1::bigint,$2::date,$3,$4::time,$5::timestamptz,$6::timestamptz,$7,$8)
     ON CONFLICT DO NOTHING RETURNING id::text
-   `,[recipientId,p.next_local_date,p.timezone,p.local_time,start.toISOString(),due.toISOString(),p.send_empty,status]);
+   `,[recipientId,p.next_local_date,p.timezone,p.local_time,exactStart,exactDue,p.send_empty,status]);
    const advanced=await c.query(`
     UPDATE public.notification_email_preferences SET window_start_at=$2::timestamptz,
      next_due_at=$3::timestamptz,next_local_date=$4::date,updated_at=statement_timestamp()
     WHERE recipient_id=$1::bigint AND digest_enabled=TRUE AND next_due_at=$2::timestamptz
-   `,[recipientId,due.toISOString(),next.dueAt,next.localDate]);
+   `,[recipientId,exactDue,next.dueAt,next.localDate]);
    if(advanced.rowCount!==1)throw Error('Digest cursor conflict');
    return inserted.rowCount===1?status:'duplicate';
   });
