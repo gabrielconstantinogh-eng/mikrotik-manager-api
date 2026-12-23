@@ -155,3 +155,29 @@ valida ausência de grants, snapshot/lease obrigatórios e cancelamento seletivo
 Não executados nesta rodada. A autorização de equipamento exige true literal.
 A janela de recuperação de relatório não é promessa de entrega exatamente uma vez.
 Próximo: 12.5.10 regressão agrupada e correções antes de usar Brevo real.
+
+## 12.5.10 — regressão aprovada
+Revisão f7a578b41251b22d87375262e52137a4d826eec0, execução VPS informada
+pelo operador: 191/191 notificações; API 885 aprovados, 8 condicionais
+ignorados, 893 totais, zero falhas; migrations 001–045 e ACL aprovadas,
+MKM_EMAIL_DIGEST_SCHEDULE_ACL_OK, MKM_EMAIL_DELIVERY_OUTBOX_ACL_OK,
+MKM_PRIMARY_PEER_ISOLATION_OK, MKM_STAGE12_5_REGRESSION_OK.
+Tempo total 1m18s; checkout limpo. Sem implantação.
+
+## 12.5.11 — roteiro de envio real
+deploy/stable/test-email-live-lab.sh: container PostgreSQL 16 isolado,
+socket privado, migrations/ACL 001–045, sem .env, lock exclusivo, limpeza
+automática. Chave digitada ocultamente, sem arquivo ou log. Confirmação
+explícita de até cinco envios para endereço escolhido pelo operador.
+Desafio real recebido por email e colado ocultamente no terminal (até 8min).
+Node usa cliente, enrollment, policy/publisher, correlation, worker,
+scheduler, materializer e adaptadores reais. Eventos sintéticos no banco
+descartável, escopo/evidência restritos a fixture. Duas quedas históricas
+fechadas + terceira abertura atual; aceleração apenas do cursor da agenda
+do laboratório, sem alterar relógio. Cinco mensagens: confirmação,
+abertura urgente, recuperação, recorrência, resumo consolidado. Verifica
+fila vazia para qualidade e reexecução, opt-out por revogação e ACKs.
+Não testa coletor real, entrega efetiva na caixa de entrada (operador
+confirma), nem privilégios definitivos do worker (laboratório usa postgres).
+Não tenta novamente automaticamente em erro de envio. Roteiro preparado,
+execução pendente. Sem mudança main/produção.
