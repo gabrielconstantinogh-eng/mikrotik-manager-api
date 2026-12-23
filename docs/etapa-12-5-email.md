@@ -212,3 +212,24 @@ A correção passou no teste direcionado; causa original permanece provável,
 não isolada experimentalmente. Regressão completa anterior em f7a578b;
 não reexecutada integralmente após a correção. Sem implantação, sem
 alteração do banco operacional. Próxima etapa 12.5.12: LAB-MIKROTIK físico.
+
+## 12.5.12 — roteiro de homologação física
+Novo test-email-physical-live-lab.sh LAB-MIKROTIK-4-PHYSICAL exige checkout
+isolado conhecido, root, branch de desenvolvimento limpa, sem .env, locks
+email e Telegram físico, container postgres:16 --network none, socket
+privado e migrations/ACL 001–045. Origem reutiliza telegram-physical-source
+sem alteração: SELECT fixo read-only por peer postgres, somente equipamento
+#4 LAB-MIKROTIK, baseline online/fresco/sem incidentes. Nenhum write de
+laboratório no banco operacional. Bridge recebe publicador email injetado;
+default Telegram preservado. Espelha somente abertura/resolução confirmadas
+de equipment_unreachable, mesma identidade de origem, com idade e estado
+validados. Publicador real, destinatário verificado/opt-in, filas e workers.
+Evidência de WAN não é fabricada. Máximo 4 mensagens reais: confirmação,
+abertura, recuperação e resumo da janela física; manter cabo desconectado
+30s após alerta para checar ausência de repetição. Reconectar imediatamente
+se houver falha/interrupção. Resumo acelera cursor apenas no destino e
+contém um incidente resolvido; não representa relatório global ou SLA.
+Escopo atestado apenas da fixture espelhada. Revogação e reexecução sem
+duplicidade verificadas. Dois testes adicionais do bridge, execução
+pendente. Regressão completa deve ser executada antes do roteiro físico.
+Sem serviços permanentes, grants definitivos ou migrations em produção.

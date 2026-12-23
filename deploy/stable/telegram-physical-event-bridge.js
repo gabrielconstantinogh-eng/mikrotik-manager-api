@@ -1,12 +1,12 @@
 'use strict';
 // Laboratory only. Source is a read-only projection of the existing physical
-// monitor's confirmed events. Target is the disposable Telegram QA database.
+// monitor's confirmed events. Target is a disposable notification QA database.
 // This is deliberately NOT a production publisher or transactional source hook.
 const {id}=require('../../src/modules/notifications/recipientVault');
 const {enqueueForVerifiedRecipient}=require('../../src/modules/notifications/recipientAuthorization');
 
-function createPhysicalEventBridge({readSource,db,sourceEquipmentId,targetEquipmentId,recipientId,armedAt}={}){
- if(typeof readSource!=='function'||!db||typeof db.connect!=='function')
+function createPhysicalEventBridge({readSource,db,sourceEquipmentId,targetEquipmentId,recipientId,armedAt,publish=null}={}){
+ if(typeof readSource!=='function'||!db||typeof db.connect!=='function'||(publish!==null&&typeof publish!=='function'))
   throw Error('Physical bridge dependencies required');
  for(const [name,value] of Object.entries({sourceEquipmentId,targetEquipmentId,recipientId}))id(value,name);
  const armed=Date.parse(armedAt);
@@ -62,9 +62,9 @@ function createPhysicalEventBridge({readSource,db,sourceEquipmentId,targetEquipm
      `,[targetEventId,new Date(end).toISOString(),targetEquipmentId]);
      if(updated.rowCount!==1)throw Error('Physical mirror recovery conflict');
     }
-    const outcome=await enqueueForVerifiedRecipient(c,{
+    const outcome=publish===null?await enqueueForVerifiedRecipient(c,{
      eventId:nextId,eventAction:action,channel:'telegram',recipientRef:recipientId
-    });
+    }):await publish(c,{eventId:nextId,eventAction:action,recipientId});
     if(outcome.status!=='enqueued')throw Error('Physical notification suppressed or duplicated');
     await c.query('COMMIT');committed=true;
     sourceEventId=row.id;targetEventId=nextId;
