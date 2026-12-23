@@ -37,7 +37,7 @@ function createEmailDeliveryAdapter({db,vault,brevo,authorizeEquipment}={}){
     AND o.event_id=$3::bigint AND o.event_action=$4 AND o.recipient_id=$5::bigint
   `,[lease.id,lease.token,payload.eventId,payload.eventAction,payload.recipientRef]);
   const row=result.rows[0];
-  if(result.rows.length!==1||!await authorizeEquipment(db,{recipientId:payload.recipientRef,equipmentId:row.equipment_id}))
+  if(result.rows.length!==1||(await authorizeEquipment(db,{recipientId:payload.recipientRef,equipmentId:row.equipment_id}))!==true)
    return {outcome:'permanent_failure'};
   let message;
   try{

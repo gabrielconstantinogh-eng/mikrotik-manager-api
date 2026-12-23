@@ -109,6 +109,10 @@ echo '===== EMAIL DIGEST SCHEDULE ====='
 { printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/044_email_digest_schedule.sql; } | sql mikrotik_manager
 sql mikrotik_manager < tests/notifications/digestSchedule.primary.postgres.sql
 
+echo '===== EMAIL DELIVERY OUTBOX ====='
+{ printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/045_email_delivery_outbox.sql; } | sql mikrotik_manager
+sql mikrotik_manager < tests/notifications/emailDelivery.primary.postgres.sql
+
 # Explicit mappings for each technical OS account, including root enrollment.
 docker exec "$cid" sh -ec '
  while read -r map os role; do

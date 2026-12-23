@@ -147,3 +147,11 @@ Sem idempotência externa, webhooks de bounce ou controle global de taxa.
 Integração do escritor real, resolução de escopo/evidência, retenção,
 reativação de contas, rate limit e grants mínimos permanecem para 12.6.
 Nenhum runtime ativado; migration apenas no laboratório futuro.
+
+### Testes da 12.5.9
+12 novos casos unitários (publisher, adaptadores, payload do worker, materialização,
+lease e retry). Rehearsal SQL 045 integrado ao script principal descartável;
+valida ausência de grants, snapshot/lease obrigatórios e cancelamento seletivo.
+Não executados nesta rodada. A autorização de equipamento exige true literal.
+A janela de recuperação de relatório não é promessa de entrega exatamente uma vez.
+Próximo: 12.5.10 regressão agrupada e correções antes de usar Brevo real.

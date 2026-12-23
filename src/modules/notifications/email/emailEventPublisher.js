@@ -28,7 +28,7 @@ function createEmailEventPublisher({authorizeEquipment,readEvidence}={}){
    WHERE e.id=$1::bigint FOR SHARE OF e,s
   `,[eventId]);
   const e=result.rows[0];
-  if(!e||!await authorizeEquipment(c,{recipientId,equipmentId:e.equipment_id}))
+  if(!e||(await authorizeEquipment(c,{recipientId,equipmentId:e.equipment_id}))!==true)
    return {status:'suppressed',reason:'equipment_not_authorized'};
   const point=POINT.has(e.event_type);
   if(point!==(eventAction==='occurred')||
