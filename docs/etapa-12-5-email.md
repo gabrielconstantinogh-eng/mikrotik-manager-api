@@ -74,3 +74,42 @@ agenda, identidade persistente ou envio. Os limites de entrada não autorizam
 truncar silenciosamente resultados. Próximo lote 12.5.8–12.5.9 deve definir
 persistência, consulta histórica autorizada, deduplicação transacional e
 adaptadores. 15 testes novos de fundação; execução pendente.
+
+## Lote 12.5.8 — agendamento persistente
+Migration 044 exige 043 e owner isolado. Três tabelas sem grants de runtime:
+preferências por destinatário email (opt-ins independentes), identidades de
+resumo e marcador de recorrência por destinatário/equipamento/interface.
+FK composta impede Telegram. Marcador reservado, ainda sem escritor.
+Horário padrão 18:00 America/Sao_Paulo, resumo vazio desativado por padrão;
+todos os opt-ins inicialmente falsos. Preferências só podem ser alteradas
+pelo proprietário ativo de destinatário verificado e habilitado, dentro
+de transação e com auditoria sem dados pessoais. Horário e fuso validados
+em Node e catálogo PostgreSQL. A próxima ocorrência local é calculada
+no PostgreSQL (gap DST deslocado, overlap usa interpretação padrão do
+PostgreSQL, testado por fixtures propostas). Sem depender do TZ do SO.
+Primeira janela começa no opt-in; mudança de horário/fuso cancela pendentes
+e inicia nova janela a partir da alteração, sem backfill do intervalo
+abandonado. Mudança apenas de send_empty/urgente mantém cursor; send_empty
+é snapshot do run. Uma identidade por destinatário/data local e por
+destinatário/limite UTC, inclusive após mudança de fuso. Conflitos avançam
+cursor sem recriar relatório, podendo suprimir a segunda janela da mesma
+data. Limite de janela 26h; falha fechada em transições excepcionais.
+Scheduler opt-in explícito, sem timer ou runtime, relógio do banco, lotes
+1–100 destinatários (25 padrão), uma fronteira por destinatário por ciclo,
+locks do vínculo/usuário/preferências e SKIP LOCKED no vínculo. Inserção do
+run e avanço do cursor atômicos; rollback não perde a fronteira. Reinício
+processa fronteiras vencidas em ciclos subsequentes, até 48h de atraso
+para pendente; anteriores registrados skipped_expired, sem envio.
+O futuro consumidor deve revalidar expiração também antes da entrega,
+evitando backlog antigo de runs já pendentes. Trigger de desativação/
+revogação do vínculo email limpa opt-ins e cancela runs pendentes, sem
+alterar Telegram. Reativação exige novo opt-in. Desativação de usuário
+bloqueia o scheduler, mas tratamento de reativação de conta e cancelamento
+de jobs de entrega ainda precisa ser definido antes do runtime (12.6).
+Função trigger usa direitos do invocador; revisar grants futuros.
+Não existe entrega de digest, materialização de histórico, template final
+ou geração de eventos fictícios nesta fase. 7 testes unitários novos e
+rehearsal SQL de ACL, timezone/DST, constraints, deduplicação e opt-out
+incluído no script descartável principal. Não executados ainda.
+Migrations 001–044 somente em futura homologação descartável, nunca no
+banco operacional. main, serviços e scripts Telegram 001–043 intactos.
