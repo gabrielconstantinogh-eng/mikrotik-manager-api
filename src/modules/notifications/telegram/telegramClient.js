@@ -1,33 +1,50 @@
 
 'use strict';
 
+class TelegramApiError extends Error {
+    constructor(code, retryAfter = null) {
+        super(`Telegram API: ${code}`);
+
+        this.name = 'TelegramApiError';
+        this.code = code;
+        this.retryAfter = retryAfter;
+    }
+}
+
 function createTelegramClient({
     token,
-    fetchImpl = globalThis.fetch,
-    timeoutMs = 15000
+    fetchImpl = globalThis.fetch
 } = {}) {
     if (
         typeof token !== 'string' ||
         !/^[0-9]+:[A-Za-z0-9_-]+$/.test(token)
     ) {
-        throw Error('Invalid Telegram bot token');
+        throw new Error('Invalid Telegram bot token');
     }
 
-    if (
-        typeof fetchImpl !== 'function' ||
-        !Number.isSafeInteger(timeoutMs) ||
-        timeoutMs < 1000 ||
-        timeoutMs > 60000
+    if (typeof fetchImpl !== 'function') {
+        throw new Error('Fetch unavailable');
+    }
+
+    const baseUrl = `https://api.telegram.org/bot${token}`;
+
+    async function request(
+        method,
+        body = {},
+        { signal, timeoutMs = 15000 } = {}
     ) {
-        throw Error('Invalid Telegram client configuration');
-    }
+        const timeout = AbortSignal.timeout(timeoutMs);
 
-    async function request(method, body, signal, deadline = timeoutMs) {
+        const requestSignal = signal
+            ? AbortSignal.any([signal, timeout])
+            : timeout;
+
+        let response;
+        let data;
+
         try {
-            const timeout = AbortSignal.timeout(deadline);
-
-            const response = await fetchImpl(
-                `https://api.telegram.org/bot${token}/${method}`,
+            response = await fetchImpl(
+                `${baseUrl}/${method}`,
                 {
                     method: 'POST',
                     redirect: 'error',
@@ -35,61 +52,78 @@ function createTelegramClient({
                         'Content-Type': 'application/json'
                     },
                     body: JSON.stringify(body),
-                    signal: signal
-                        ? AbortSignal.any([signal, timeout])
-                        : timeout
+                    signal: requestSignal
                 }
             );
 
-            const data = await response.json();
+            data = await response.json();
 
-            if (response.ok && data?.ok === true) {
-                return {
-                    outcome: 'delivered',
-                    result: data.result
-                };
-            }
+        } catch {
+            throw new TelegramApiError('UNKNOWN_OUTCOME');
+        }
 
-            const code = response.ok
+        if (!response.ok || data?.ok !== true) {
+            const status = response.ok
                 ? data?.error_code
                 : response.status;
 
-            if (code === 429) {
-                const retryAfter = data?.parameters?.retry_after;
+            if (status === 429) {
+                const delay = data?.parameters?.retry_after;
 
-                return {
-                    outcome: 'rate_limited',
-                    retryAfterSeconds:
-                        Number.isSafeInteger(retryAfter) &&
-                        retryAfter > 0
-                            ? retryAfter
-                            : null
-                };
+                throw new TelegramApiError(
+                    'RATE_LIMITED',
+                    Number.isSafeInteger(delay) && delay > 0
+                        ? delay
+                        : null
+                );
             }
 
-            if ([400, 401, 403, 404].includes(code)) {
-                return {
-                    outcome: 'permanent_failure'
-                };
+            if (status === 401) {
+                throw new TelegramApiError(
+                    'INVALID_CREDENTIALS'
+                );
             }
 
-            if (code >= 500 && code <= 599) {
-                return {
-                    outcome: 'temporary_failure'
-                };
+            if (status === 403) {
+                throw new TelegramApiError(
+                    'FORBIDDEN'
+                );
             }
 
-            return { outcome: 'unknown' };
+            if (status === 400) {
+                throw new TelegramApiError(
+                    'BAD_REQUEST'
+                );
+            }
 
-        } catch {
-            // Never expose URLs, tokens or provider error bodies.
-            // A failed request may have reached the provider.
-            return { outcome: 'unknown' };
+            if (status === 409) {
+                throw new TelegramApiError(
+                    'POLLING_CONFLICT'
+                );
+            }
+
+            throw new TelegramApiError(
+                'UNKNOWN_OUTCOME'
+            );
         }
+
+        return data.result;
     }
 
-    async function getMe({ signal } = {}) {
-        return request('getMe', {}, signal);
+    async function getMe(options = {}) {
+        const result = await request('getMe', {}, options);
+
+        if (
+            result?.is_bot !== true ||
+            typeof result.username !== 'string'
+        ) {
+            throw new TelegramApiError('INVALID_RESPONSE');
+        }
+
+        return Object.freeze({
+            username: result.username,
+            name: result.first_name
+        });
     }
 
     async function getUpdates({
@@ -98,31 +132,44 @@ function createTelegramClient({
         signal
     } = {}) {
         if (
-            !Number.isSafeInteger(timeout) ||
+            !Number.isInteger(timeout) ||
             timeout < 0 ||
             timeout > 30
         ) {
-            throw Error('Invalid polling timeout');
+            throw new Error('Invalid polling timeout');
         }
 
-        if (
-            offset !== undefined &&
-            (!Number.isSafeInteger(offset) || offset < 0)
-        ) {
-            throw Error('Invalid update offset');
+        const body = {
+            timeout,
+            limit: 100,
+            allowed_updates: ['message']
+        };
+
+        if (offset !== undefined) {
+            if (
+                !Number.isSafeInteger(offset) ||
+                offset < 0
+            ) {
+                throw new Error('Invalid update offset');
+            }
+
+            body.offset = offset;
         }
 
-        return request(
+        const result = await request(
             'getUpdates',
+            body,
             {
-                offset,
-                timeout,
-                limit: 100,
-                allowed_updates: ['message']
-            },
-            signal,
-            Math.max(timeoutMs, (timeout + 10) * 1000)
+                signal,
+                timeoutMs: (timeout + 10) * 1000
+            }
         );
+
+        if (!Array.isArray(result)) {
+            throw new TelegramApiError('INVALID_RESPONSE');
+        }
+
+        return result;
     }
 
     async function sendMessage({
@@ -135,7 +182,7 @@ function createTelegramClient({
             !/^[1-9][0-9]{0,18}$/.test(chatId) ||
             BigInt(chatId) > 9223372036854775807n
         ) {
-            throw Error('Invalid private chat ID');
+            throw new Error('Invalid private chat ID');
         }
 
         if (
@@ -143,7 +190,7 @@ function createTelegramClient({
             text.trim().length === 0 ||
             text.length > 4096
         ) {
-            throw Error('Invalid Telegram message');
+            throw new Error('Invalid Telegram message');
         }
 
         const result = await request(
@@ -155,21 +202,19 @@ function createTelegramClient({
                     is_disabled: true
                 }
             },
-            signal
+            { signal }
         );
 
-        if (result.outcome === 'delivered') {
-            if (!Number.isSafeInteger(result.result?.message_id)) {
-                return { outcome: 'unknown' };
-            }
-
-            return {
-                outcome: 'delivered',
-                messageId: result.result.message_id
-            };
+        if (
+            !Number.isSafeInteger(result?.message_id) ||
+            String(result?.chat?.id) !== chatId
+        ) {
+            throw new TelegramApiError('UNKNOWN_OUTCOME');
         }
 
-        return result;
+        return Object.freeze({
+            messageId: result.message_id
+        });
     }
 
     return Object.freeze({
@@ -179,4 +224,7 @@ function createTelegramClient({
     });
 }
 
-module.exports = { createTelegramClient };
+module.exports = {
+    createTelegramClient,
+    TelegramApiError
+};
