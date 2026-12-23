@@ -22,11 +22,10 @@ e parser: 16 testes aprovados no laboratório, commit 8b675cf.
 
 ## Pendências antes da homologação
 
-Deduplicação persistente de updates (inclusive tentativas inválidas),
-polling com controle de concorrência e backoff, resolução autorizada de destinatários e
+Resolução autorizada de destinatários e
 eventos no worker, retry_after persistido, regressão e teste real de
 vinculação e entrega. A etapa 12.6 tratará processos e privilégios de
-runtime. Nenhuma migration, grant, endpoint ou serviço ativo neste lote.
+runtime. Nenhum grant, endpoint ou serviço ativo; migration 043 experimental.
 Não usar o token real em testes unitários, logs, commits ou fixtures.
 
 ## Envio e renovação de desafios
@@ -40,3 +39,18 @@ expirada e não consumida. O orçamento de tentativas não é reiniciado durante
 a validade. Não há rate limit global de novos cadastros neste lote; deve
 existir antes da exposição HTTP. Testes unitários adicionados, ainda não
 homologados. Nenhuma mudança de schema ou runtime.
+
+## Long polling (migration 043)
+
+Componente desligado por padrão, execução explícita com AbortSignal. Identidade
+numérica do bot verificada via getMe antes de getUpdates. Lock consultivo de
+sessão por bot durante cada ciclo; conexão dedicada enquanto aguarda HTTP,
+sem transação aberta durante a espera. Recibo e processamento da prova na
+mesma transação; tentativas inválidas também são deduplicadas. Offset avança
+somente após commit, é volátil e descartado após 24h sem avanço. Recibos não
+contêm conteúdo, chat ID ou segredo. Não há expurgo automático nesta fase.
+Backoff exponencial limitado a 300s para falhas comuns; 429 respeita retry_after
+em memória. Reinício perde o backoff; persistência operacional pendente.
+Lock local ao mesmo banco, não protege de consumidores externos usando o token.
+Sem resposta automática a /start ou /confirm nesta fase. Sem grants de runtime.
+Teste SQL de ACL/rollback incluído no laboratório isolado; testes ainda pendentes.

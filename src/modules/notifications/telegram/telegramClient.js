@@ -122,7 +122,9 @@ function createTelegramClient({
 
         return Object.freeze({
             username: result.username,
-            name: result.first_name
+            name: result.first_name,
+            ...(Number.isSafeInteger(result.id) && result.id > 0
+                ? { id: String(result.id) } : {})
         });
     }
 

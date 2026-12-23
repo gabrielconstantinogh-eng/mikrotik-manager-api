@@ -101,6 +101,10 @@ echo '===== RECIPIENT BINDINGS / VAULT ====='
 sql mikrotik_manager < tests/notifications/recipientBindings.primary.postgres.sql
 echo MKM_STAGE12_3_OUTBOX_ACL_OK
 
+echo '===== TELEGRAM UPDATE RECEIPTS ====='
+{ printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/043_telegram_update_receipts.sql; } | sql mikrotik_manager
+sql mikrotik_manager < tests/notifications/telegramReceipts.primary.postgres.sql
+
 # Explicit mappings for each technical OS account, including root enrollment.
 docker exec "$cid" sh -ec '
  while read -r map os role; do
