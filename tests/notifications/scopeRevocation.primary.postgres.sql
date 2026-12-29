@@ -7,7 +7,7 @@ BEGIN
  INSERT INTO public.notification_recipients(user_id,channel,destination_lookup,destination_ciphertext,destination_nonce,destination_tag,status,enabled,verified_at)
  VALUES(u,'email',repeat('f',64),decode('01','hex'),decode(repeat('11',12),'hex'),decode(repeat('22',16),'hex'),'verified',true,clock_timestamp()) RETURNING id INTO r;
  INSERT INTO public.equipments(name,host,username) VALUES('scope-revoke-fixture','192.0.2.81','fixture') RETURNING id INTO e;
- INSERT INTO public.monitoring_settings(equipment_id,enabled) VALUES(e,true);
+ INSERT INTO public.monitoring_settings(equipment_id,enabled,password_ciphertext,password_nonce,password_auth_tag) VALUES(e,true,decode('01','hex'),decode(repeat('11',12),'hex'),decode(repeat('22',16),'hex'));
  INSERT INTO public.notification_equipment_scope(recipient_id,equipment_id) VALUES(r,e);
  INSERT INTO public.monitoring_events(equipment_id,event_type,severity,message) VALUES(e,'equipment_unreachable','critical','revoke fixture') RETURNING id INTO ev;
  INSERT INTO public.notification_outbox(event_id,event_action,channel,recipient_ref,idempotency_key,expires_at,status,attempt_count,lease_token,lease_until)

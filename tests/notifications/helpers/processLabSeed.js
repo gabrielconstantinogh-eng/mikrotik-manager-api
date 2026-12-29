@@ -9,7 +9,7 @@ DO $guard$ BEGIN
 END $guard$;
 INSERT INTO public.users(id,username,password_hash) OVERRIDING SYSTEM VALUE VALUES(900001,'process-lab-fixture','fixture');
 INSERT INTO public.equipments(id,name,host,username) OVERRIDING SYSTEM VALUE VALUES(900001,'process-lab-fixture','192.0.2.91','fixture');
-INSERT INTO public.monitoring_settings(equipment_id,enabled) VALUES(900001,true);
+INSERT INTO public.monitoring_settings(equipment_id,enabled,password_ciphertext,password_nonce,password_auth_tag) VALUES(900001,true,decode('01','hex'),decode(repeat('11',12),'hex'),decode(repeat('22',16),'hex'));
 `);
 for(const [channel,destination] of [['telegram','123'],['email','fixture@example.org']]){
  const v=vault.seal({userId:'900001',channel,destination});

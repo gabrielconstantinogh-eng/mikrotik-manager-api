@@ -9,7 +9,7 @@ BEGIN
 END $guard$;
 INSERT INTO public.equipments(id,name,host,username) OVERRIDING SYSTEM VALUE
  SELECT 900100+i,'load-fixture-'||i,'198.51.100.'||(i+1),'fixture' FROM generate_series(0,99) i;
-INSERT INTO public.monitoring_settings(equipment_id,enabled) SELECT id,true FROM public.equipments WHERE id BETWEEN 900100 AND 900199;
+INSERT INTO public.monitoring_settings(equipment_id,enabled,password_ciphertext,password_nonce,password_auth_tag) SELECT id,true,decode('01','hex'),decode(repeat('11',12),'hex'),decode(repeat('22',16),'hex') FROM public.equipments WHERE id BETWEEN 900100 AND 900199;
 INSERT INTO public.notification_equipment_scope(recipient_id,equipment_id)
  SELECT r.id,e.id FROM public.notification_recipients r CROSS JOIN public.equipments e
  WHERE r.user_id=900001 AND e.id BETWEEN 900100 AND 900199;

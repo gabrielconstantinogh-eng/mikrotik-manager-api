@@ -9,7 +9,7 @@ BEGIN
  VALUES(u,'email',repeat('f',64),decode('01','hex'),decode(repeat('11',12),'hex'),decode(repeat('22',16),'hex'),'verified',true,clock_timestamp()) RETURNING id INTO r;
  INSERT INTO public.equipments(name,host,username) VALUES('scope-one','192.0.2.61','fixture') RETURNING id INTO e;
  INSERT INTO public.equipments(name,host,username) VALUES('scope-two','192.0.2.62','fixture') RETURNING id INTO e2;
- INSERT INTO public.monitoring_settings(equipment_id,enabled) VALUES(e,true),(e2,true);
+ INSERT INTO public.monitoring_settings(equipment_id,enabled,password_ciphertext,password_nonce,password_auth_tag) VALUES(e,true,decode('01','hex'),decode(repeat('11',12),'hex'),decode(repeat('22',16),'hex')),(e2,true,decode('01','hex'),decode(repeat('11',12),'hex'),decode(repeat('22',16),'hex'));
  IF public.mkm_notify_scope_authorized(r,e) THEN RAISE EXCEPTION 'Implicit authorization'; END IF;
  t:=clock_timestamp()-interval '1 second';
  INSERT INTO public.notification_equipment_scope(recipient_id,equipment_id) VALUES(r,e);

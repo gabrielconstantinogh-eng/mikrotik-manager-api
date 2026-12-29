@@ -377,3 +377,18 @@ nem restart após falha transitória, nem entrega integrada systemd.
 Não executado, requer PID 1 systemd e suporte aos namespaces/cgroups.
 REVIEWED_MODES vazio. Cobertura Digest, concorrência, regressão e
 validação operacional integral ainda pendentes.
+
+## 12.6.10D/E — invalidação de cobertura do Digest (lote 8)
+Migration 055 registra última alteração relevante por destinatário
+(email): estado/identidade do contato, preferências do digest,
+ativação do usuário e do monitoramento. Cursor rotineiro não invalida.
+Inicializa lacuna para destinatários existentes. Diagnóstico distingue
+capture_or_scope_gap, state_gap, unaccounted_event e candidate_only.
+Conservador: evento sem ledger mesmo se inelegível bloqueia candidato;
+não equivale a prova de observações contínuas. Não expor como
+historyComplete=true. Ainda faltam evidência por evento/decisão,
+continuidade de coleta e materialização autorizada, testes de
+concorrência e política de retenção dos registros de escopo.
+Corrige fixtures de monitoring_settings habilitado com credenciais
+sintéticas exigidas pela migration 003. Nenhuma credencial real.
+Teste SQL preparado, não executado. REVIEWED_MODES vazio.
