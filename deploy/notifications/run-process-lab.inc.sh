@@ -6,7 +6,7 @@ run_notification_process_lab(){
  test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$cid")" = none
  test "$(docker inspect -f '{{.HostConfig.AutoRemove}}' "$cid")" = true
  test ! -e .env
- local nodebin logs mode role pid i ok
+ local nodebin logs mode role pid i ok pair oldpid newpid
  nodebin="$(readlink -f "$(command -v node)")"
  logs="$(mktemp -d /tmp/mkm-notify-process-lab.XXXXXX)"
  echo "Process lab logs: $logs"
@@ -34,31 +34,76 @@ run_notification_process_lab(){
    docker cp "$cid:/tmp/mkm-process-lab/$mode.log" "$logs/$mode.log" 2>/dev/null || true
   done
  }
+ ready_mode(){
+  local m="$1"
+  docker exec "$cid" sh -ec 'p=$(cat "/tmp/mkm-process-lab/$1.pid"); kill -0 "$p"; grep -Fq "\"event\":\"ready\",\"mode\":\"$1\",\"pid\":$p}" "/tmp/mkm-process-lab/$1.log"' sh "$m"
+ }
+ wait_sql(){
+  local query="$1" expected="$2" seconds="$3" j
+  for ((j=0;j<seconds;j++)); do
+   if [[ "$(sql mikrotik_manager -Atq -c "$query")" = "$expected" ]]; then return 0; fi
+   sleep 1
+  done
+  collect; echo "Process lab assertion timed out: $query" >&2; return 1
+ }
  for pair in publisher:publish telegram:telegram telegram-poll:poll email:email digest:digest maintenance:maintenance; do
   mode="${pair%%:*}"; role="mkm_notify_${pair#*:}"
   start_mode "$mode" "$role"
  done
- ok=0
- for i in {1..30}; do
-  if docker exec "$cid" sh -ec 'for m in publisher telegram telegram-poll email digest maintenance; do grep -q "\x22event\x22:\x22ready\x22" "/tmp/mkm-process-lab/$m.log" || exit 1; done'; then ok=1;break;fi
-  sleep 1
+ for mode in publisher telegram telegram-poll email digest maintenance; do
+  ok=0
+  for i in {1..30}; do if ready_mode "$mode"; then ok=1;break;fi;sleep 1;done
+  if [[ "$ok" != 1 ]]; then collect; echo "Readiness failed: $mode" >&2;return 1;fi
  done
- if [[ "$ok" != 1 ]]; then collect; echo 'Process readiness failed' >&2; return 1;fi
  sql mikrotik_manager -c "INSERT INTO public.monitoring_events(equipment_id,event_type,severity,message) VALUES(900001,'equipment_unreachable','critical','process lab incident')"
- ok=0
- for i in {1..45}; do
-  if [[ "$(sql mikrotik_manager -Atq -c "SELECT count(*) FROM public.notification_outbox WHERE status='delivered'")" = 2 ]] &&
-     [[ "$(sql mikrotik_manager -Atq -c "SELECT count(*) FROM public.telegram_update_receipts WHERE bot_id=12345 AND update_id=70001")" = 1 ]] &&
-     [[ "$(sql mikrotik_manager -Atq -c "SELECT count(*) FROM public.notification_digest_runs WHERE status='pending'")" = 1 ]]; then ok=1;break;fi
-  sleep 1
- done
- if [[ "$ok" != 1 ]]; then collect; echo 'Process delivery/schedule failed' >&2; return 1;fi
- # Abrupt poller restart: replay must not duplicate durable receipt.
+ wait_sql "SELECT count(*) FROM public.notification_outbox WHERE status='delivered'" 2 45
+ wait_sql "SELECT count(*) FROM public.telegram_update_receipts WHERE bot_id=12345 AND update_id=70001" 1 20
+ wait_sql "SELECT count(*) FROM public.notification_digest_runs WHERE status='pending'" 1 20
+ # Real kill and restart; verify a new PID and actual replay rather than
+ # merely checking that an existing receipt is still present.
+ oldpid="$(docker exec "$cid" cat /tmp/mkm-process-lab/telegram-poll.pid)"
  stop_mode telegram-poll mkm_notify_poll KILL
  start_mode telegram-poll mkm_notify_poll
- sleep 4
- test "$(sql mikrotik_manager -Atq -c "SELECT count(*) FROM public.telegram_update_receipts WHERE bot_id=12345 AND update_id=70001")" = 1
- test "$(sql mikrotik_manager -Atq -c "SELECT count(*) FROM public.notification_outbox WHERE status='delivered'")" = 2
+ ok=0
+ for i in {1..30}; do
+  newpid="$(docker exec "$cid" cat /tmp/mkm-process-lab/telegram-poll.pid)"
+  if [[ "$newpid" != "$oldpid" ]] && ready_mode telegram-poll; then ok=1;break;fi
+  sleep 1
+ done
+ test "$ok" = 1
+ wait_sql "SELECT count(*) FROM public.telegram_update_receipts WHERE bot_id=12345 AND update_id=70001" 1 10
+ # Kill Telegram after simulated provider acceptance, before database ACK.
+ # Telegram is intentionally at-least-once: second acceptance is expected.
+ docker exec "$cid" touch /tmp/mkm-process-lab/hold-telegram
+ sql mikrotik_manager -c "UPDATE public.monitoring_events SET resolved_at=clock_timestamp() WHERE equipment_id=900001 AND event_type='equipment_unreachable' AND resolved_at IS NULL"
+ ok=0
+ for i in {1..25}; do
+  if docker exec "$cid" grep -Fq '"event":"held_after_accept"' /tmp/mkm-process-lab/telegram.log; then ok=1;break;fi
+  sleep 1
+ done
+ if [[ "$ok" != 1 ]]; then collect; echo 'No simulated acceptance before crash' >&2;return 1;fi
+ stop_mode telegram mkm_notify_telegram KILL
+ docker exec "$cid" rm /tmp/mkm-process-lab/hold-telegram
+ # Time acceleration only in disposable DB: expire the actual abandoned lease.
+ test "$(sql mikrotik_manager -Atq -c "SELECT count(*) FROM public.notification_outbox WHERE channel='telegram' AND event_action='resolved' AND status='leased'")" = 1
+ sql mikrotik_manager -c "UPDATE public.notification_outbox SET lease_until=statement_timestamp()-interval '1 second' WHERE channel='telegram' AND event_action='resolved' AND status='leased'"
+ start_mode telegram mkm_notify_telegram
+ wait_sql "SELECT count(*) FROM public.notification_outbox WHERE channel='telegram' AND event_action='resolved' AND status='delivered' AND attempt_count=2" 1 30
+ wait_sql "SELECT count(*) FROM public.notification_outbox WHERE status='delivered'" 4 30
+ test "$(docker exec "$cid" grep -Fc '"event":"accepted"' /tmp/mkm-process-lab/telegram.log)" = 3
+ echo MKM_NOTIFICATION_CRASH_RECLAIM_OK
+ # One recipient per channel, 100 distinct equipment failures. The
+ # per-recipient hourly budget must defer rather than discard work.
+ sql mikrotik_manager < tests/notifications/processLabLoad.primary.postgres.sql
+ wait_sql "SELECT count(*) FROM public.notification_transition_inbox WHERE equipment_id BETWEEN 900100 AND 900199 AND status='processed'" 100 90
+ wait_sql "SELECT count(*) FROM public.notification_outbox o JOIN public.monitoring_events e ON e.id=o.event_id WHERE e.equipment_id BETWEEN 900100 AND 900199" 200 10
+ # Allow queue to converge to future scheduled retries without burning attempts.
+ wait_sql "SELECT count(*) FROM public.notification_outbox o JOIN public.monitoring_events e ON e.id=o.event_id WHERE e.equipment_id BETWEEN 900100 AND 900199 AND (o.status='delivered' OR (o.status='queued' AND o.attempt_count=0 AND o.next_attempt_at>statement_timestamp()))" 200 120
+ sql mikrotik_manager -c "SELECT channel,status,count(*) FROM public.notification_outbox GROUP BY channel,status ORDER BY channel,status"
+ # Fixed-window boundaries may permit more deliveries across windows;
+ # require actual deferral on both channels, not an exact wall-clock count.
+ test "$(sql mikrotik_manager -Atq -c "SELECT count(DISTINCT channel) FROM public.notification_outbox WHERE status='queued' AND attempt_count=0 AND next_attempt_at>statement_timestamp()")" = 2
+ echo MKM_NOTIFICATION_STORM_DEFERRED_OK
  # Sample processes, not a benchmark or a claim about production systemd.
  docker exec "$cid" ps -eo pid,user,pcpu,rss,args >"$logs/process-sample.txt"
  for pair in publisher:publish telegram:telegram telegram-poll:poll email:email digest:digest maintenance:maintenance; do
@@ -66,7 +111,7 @@ run_notification_process_lab(){
  done
  ok=0
  for i in {1..40}; do
-  if docker exec "$cid" sh -ec 'for m in publisher telegram telegram-poll email digest maintenance; do grep -q "\x22event\x22:\x22exit\x22" "/tmp/mkm-process-lab/$m.log" || exit 1; done'; then ok=1;break;fi
+  if docker exec "$cid" sh -ec 'for m in publisher telegram telegram-poll email digest maintenance; do p=$(cat "/tmp/mkm-process-lab/$m.pid"); grep -Fq "\"event\":\"exit\",\"mode\":\"$m\",\"pid\":$p," "/tmp/mkm-process-lab/$m.log" || exit 1; done'; then ok=1;break;fi
   sleep 1
  done
  collect

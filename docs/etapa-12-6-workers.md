@@ -311,3 +311,18 @@ sem kill durante envio, sem confirmação Telegram válida. Smoke script
 ainda não executado, pode falhar por dependências/ACL/migrations.
 O modo normal do harness preserva teste anterior entre sessões.
 REVIEWED_MODES vazio. Próxima rodada: validar conjunto e ampliar casos.
+
+## 12.6.10D/E — crash de entrega e tempestade (lote 4)
+Orquestrador verifica PID corrente e prontidão; poller reiniciado com
+PID diferente. Telegram simulado registra aceitação, bloqueia antes
+do ACK, recebe SIGKILL, lease expirado por SQL apenas no container,
+novo processo recupera e confirma. Duas aceitações externas para a
+mesma recuperação são esperadas: at-least-once, não exatamente uma vez.
+Carga de 100 equipamentos, 200 intenções para um destinatário por
+canal, espera publicação e entrega ou adiamento persistente sem
+consumo de tentativa. Não pressupor 100 envios imediatos nem contagem
+fixa através de fronteiras UTC. Ainda não executado. Digest continua
+sem cobertura suficiente; teste de entrega ambígua email, restart
+real PostgreSQL/systemd e revogação concorrente pendentes. Roteiro
+pode exigir correções de ACL/fixtures/compatibilidade de Node.
+Nenhuma alteração em produção; REVIEWED_MODES vazio.
