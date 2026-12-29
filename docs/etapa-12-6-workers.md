@@ -281,3 +281,16 @@ Materializer usa locks restritos mas cobertura permanece false;
 não conceder escrita de snapshot nem leitura de ledger até contrato
 de cobertura. Funções e grants ainda precisam testes reais positivos.
 Não afirmar laboratório completo nem restart real. REVIEWED_MODES vazio.
+
+## 12.6.10D/E — simuladores e guardas de cobertura (lote 2)
+Simuladores em tests/notifications/helpers usam clientes reais com fetch
+injetado, sem rede, aceitação, 429, resposta inválida, perda de ACK após
+aceitação e replay de polling. Cinco testes unitários preparados.
+Migration 053 registra época de captura e alterações de escopo; consulta
+de condições necessárias para cobertura (não atestação suficiente).
+Não promover historyComplete=true: ainda faltam trilha de opt-in,
+mudanças de estado do monitor/usuário, lacunas de política/publicação,
+eventos anteriores ao início da janela e retenção dos novos registros.
+Sem grants da consulta para workers até revisão do contrato. Teste SQL
+negativo preparado; não executado. Não há orquestrador multiprocesso
+neste lote. Nenhum envio real, nenhuma mudança na VPS. REVIEWED_MODES vazio.

@@ -148,6 +148,10 @@ echo '===== NOTIFICATION RUNTIME WIRING ====='
 { printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/052_notification_runtime_wiring.sql; } | sql mikrotik_manager
 sql mikrotik_manager < deploy/notifications/worker-runtime-grants.sql
 
+echo '===== NOTIFICATION COVERAGE GUARDS ====='
+{ printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/053_notification_digest_coverage.sql; } | sql mikrotik_manager
+sql mikrotik_manager < tests/notifications/digestCoverage.primary.postgres.sql
+
 # Explicit mappings for each technical OS account, including root enrollment.
 docker exec "$cid" sh -ec '
  while read -r map os role; do
