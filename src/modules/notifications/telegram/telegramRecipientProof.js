@@ -6,7 +6,7 @@ const {challengeDigest,confirmRecipientChallenge}=require('../recipientProofServ
 // Internal boundary: raw updates must come from the configured bot's
 // authenticated getUpdates transport, never from a public HTTP endpoint.
 // Caller owns the transaction and must commit even a rejected valid attempt.
-async function confirmTelegramUpdate(client,{update,vault}={}){
+async function confirmTelegramUpdate(client,{update,vault,contracts=null}={}){
  const parsed=parseTelegramUpdate(update);
  if(parsed?.command!=='confirm')return {status:'ignored'};
  try{challengeDigest(parsed.challenge);}
@@ -18,7 +18,7 @@ async function confirmTelegramUpdate(client,{update,vault}={}){
  await client.query('RELEASE SAVEPOINT mkm_telegram_proof_transaction_required');
  // Lock the same recipient through destination authentication and proof
  // consumption. Revocation or replacement cannot race that decision.
- const result=await client.query(`
+ const result=contracts?await contracts.lockPendingTelegram(client,parsed.recipientId):await client.query(`
   SELECT r.user_id::text AS user_id,r.destination_ciphertext,
     r.destination_nonce,r.destination_tag
   FROM public.notification_recipients r
@@ -39,6 +39,7 @@ async function confirmTelegramUpdate(client,{update,vault}={}){
  if(a.length!==b.length||!timingSafeEqual(a,b))
   return {status:'not_verifiable'};
  // Wrong-chat attempts never consume the legitimate recipient's attempt budget.
+ if(contracts)return contracts.confirmTelegram(client,{recipientId:parsed.recipientId,digest:challengeDigest(parsed.challenge)});
  return confirmRecipientChallenge(client,{
   recipientId:parsed.recipientId,channel:'telegram',challenge:parsed.challenge
  });

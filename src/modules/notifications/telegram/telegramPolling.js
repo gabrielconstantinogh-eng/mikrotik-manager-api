@@ -8,7 +8,7 @@ const {setTimeout:sleep}=require('node:timers/promises');
 // No offset is persisted across restarts: unacknowledged updates are safe
 // to replay against transactional receipts, including failed proof attempts.
 // Telegram can randomize update IDs after a week without messages.
-function createTelegramPolling({enabled=false,pool,telegram,vault,botId}={}){
+function createTelegramPolling({enabled=false,pool,telegram,vault,botId,contracts=null}={}){
  if(enabled!==true)return Object.freeze({runOnce:async()=>({status:'disabled'})});
  id(botId,'botId');
  if(!pool||typeof pool.connect!=='function'||!telegram||
@@ -58,7 +58,7 @@ function createTelegramPolling({enabled=false,pool,telegram,vault,botId}={}){
     `,[botId,String(update.update_id)]);
     let result;
     if(receipt.rowCount===1){
-     result=await confirmTelegramUpdate(client,{update,vault});
+     result=await confirmTelegramUpdate(client,{update,vault,contracts});
     }else if(receipt.rowCount!==0)throw Error('Invalid receipt result');
     await client.query('COMMIT');inTx=false;
     if(receipt.rowCount===1){processed++;if(result.status==='verified')verified++;}

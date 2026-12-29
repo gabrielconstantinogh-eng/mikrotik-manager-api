@@ -224,3 +224,23 @@ revisar restrição por canal antes de liberar LOGIN. Nenhum endpoint de
 concessão, nenhuma autorização real criada. Três testes unitários e
 um roteiro SQL adicionados ao harness; execução pendente.
 REVIEWED_MODES permanece vazio. Homologação operacional ainda não concluída.
+
+## 12.6.10B — contratos de menor privilégio (primeiro lote)
+Migration 050: wrappers de autorização por canal, locks estreitos de
+recipient/user/event/settings sem UPDATE direto, confirmação Telegram
+com hash e auditoria em transação, inserção de intenção condicionada
+a inbox pendente recente, escopo na captura, estado e opt-in urgente.
+SQL fixo, SECURITY DEFINER com search_path pg_catalog. Publisher
+continua autoridade confiável da política: função de insert não
+reimplementa cooldown/severidade/evidência. Não expor via HTTP.
+Polling composto usa contratos novos; fluxo legado de laboratório
+continua disponível. Escopo JS aceita modo fixo; entrypoint ainda não
+ligado. Publisher e digest têm adaptador de locks/inserção preparado,
+mas callers ainda precisam ser migrados; não conceder UPDATE genérico.
+Faltam contratos estreitos de ledger, cursor/snapshot, ack da inbox,
+revogação e cobertura histórica, escopo do digest restrito a email,
+revisão de concorrência e fixtures positivas sob roles. Comparação
+de hash SQL não promete tempo constante; poller precisa validar chat
+antes de chamar confirm, não é API pública. Não afirmar permissões
+definitivas concluídas. Três testes JS e roteiro SQL ACL/negação
+adicionados, não executados. REVIEWED_MODES vazio, sem deploy.

@@ -1,6 +1,7 @@
 'use strict';
 const {createDeliveryRateLimiter}=require('./rateLimiter');
 const {createNotificationMaintenance}=require('./notificationMaintenance');
+const {createWorkerContracts}=require('./workerContracts');
 const {runtimePlan}=require('./runtimePlan');
 const {createWorkerSupervisor}=require('./workerSupervisor');
 const {createNotificationWorker}=require('../notificationDeliveryWorker');
@@ -45,7 +46,7 @@ function composeWorker({mode,enabled='0',pool,credentials={},scope,report,wait,
   if(!credentials.vault||!credentials.token||!credentials.botId)throw Error('Telegram credentials required');
   const telegram=telegramFactory({token:credentials.token});
   if(mode==='telegram-poll'){
-   runOnce=createTelegramPolling({pool,telegram,vault:credentials.vault,botId:credentials.botId,enabled:true}).runOnce;
+   runOnce=createTelegramPolling({pool,telegram,vault:credentials.vault,botId:credentials.botId,enabled:true,contracts:createWorkerContracts('telegram-poll')}).runOnce;
    activeMs=1000;
   }else{
    const deliver=createTelegramDeliveryAdapter({db:pool,vault:credentials.vault,telegram,authorizeEquipment:scope.authorizeEquipment});

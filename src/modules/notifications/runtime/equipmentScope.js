@@ -1,8 +1,10 @@
 'use strict';
 const {id}=require('../recipientVault');
-function createEquipmentScope(){
+function createEquipmentScope(mode='publisher'){
+ const fn={publisher:'mkm_notify_scope_authorized',telegram:'mkm_notify_telegram_authorized',email:'mkm_notify_email_authorized',digest:'mkm_notify_email_authorized'}[mode];
+ if(!['publisher','telegram','email','digest'].includes(mode))throw Error('Invalid scope mode');
  async function authorizeEquipment(db,{recipientId,equipmentId}={}){
-  const res=await db.query('SELECT public.mkm_notify_scope_authorized($1::bigint,$2::bigint) AS allowed',
+  const res=await db.query('SELECT public.'+fn+'($1::bigint,$2::bigint) AS allowed',
    [id(recipientId,'recipientId'),id(equipmentId,'equipmentId')]);
   return res.rows?.length===1&&res.rows[0].allowed===true;
  }
