@@ -178,3 +178,13 @@ Rodada inicial não aprova 12.6.9 integralmente: ainda faltam contratos
 operacionais de scope, locks/grants, lifecycle, cobertura e restart real
 com processos ativos em ambiente isolado. REVIEWED_MODES vazio.
 Resultados dependem da execução pelo operador; não executados aqui.
+
+### Primeira execução da regressão (7effdde)
+Operador reportou 227 testes de notifications: 226 aprovados, 1 falha,
+zero skips, 8,215s. Falha em workerComposition: chave fictícia inválida
+foi validada pelo cliente Brevo antes da verificação do escopo.
+Corrigida ordem de validação para Telegram, email e digest; teste
+adicional verifica que fábrica de provedor não é chamada sem escopo.
+Não relaxar validação de credenciais. API completa, PostgreSQL e
+systemd ainda não executados nesta rodada (fail-fast). Nenhum serviço
+operacional iniciado. Correção aguarda nova execução agrupada.

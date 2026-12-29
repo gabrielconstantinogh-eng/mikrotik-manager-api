@@ -29,6 +29,9 @@ function composeWorker({mode,enabled='0',pool,credentials={},scope,report,wait,
  const plan=runtimePlan({mode,enabled});
  if(!plan.enabled)return createWorkerSupervisor({name:mode,runOnce:async()=>({status:'disabled'})});
  if(!pool||typeof pool.query!=='function'||typeof pool.connect!=='function')throw Error('Worker pool required');
+ // Validate scope before constructing any provider client.
+ if(['telegram','email'].includes(mode)&&typeof scope?.authorizeEquipment!=='function')throw Error('Equipment authorization required');
+ if(mode==='digest'&&typeof scope?.resolveScope!=='function')throw Error('Digest scope required');
  const worker=(channel,repository,deliver)=>createNotificationWorker({
   enabled:true,channel,repository:bindRepository(pool,repository),deliver,
   rateLimiter:createDeliveryRateLimiter({db:pool,mode})});
@@ -45,7 +48,6 @@ function composeWorker({mode,enabled='0',pool,credentials={},scope,report,wait,
    runOnce=createTelegramPolling({pool,telegram,vault:credentials.vault,botId:credentials.botId,enabled:true}).runOnce;
    activeMs=1000;
   }else{
-   if(typeof scope?.authorizeEquipment!=='function')throw Error('Equipment authorization required');
    const deliver=createTelegramDeliveryAdapter({db:pool,vault:credentials.vault,telegram,authorizeEquipment:scope.authorizeEquipment});
    const delivery=worker('telegram',outbox,deliver);
    // Authenticate actual bot before claiming; mismatch must stop the supervisor.
@@ -64,10 +66,8 @@ function composeWorker({mode,enabled='0',pool,credentials={},scope,report,wait,
   if(!credentials.vault||!credentials.apiKey||!credentials.senderEmail)throw Error('Brevo credentials required');
   const brevo=brevoFactory({apiKey:credentials.apiKey,senderEmail:credentials.senderEmail});
   if(mode==='email'){
-   if(typeof scope?.authorizeEquipment!=='function')throw Error('Equipment authorization required');
    runOnce=worker('email',outbox,createEmailDeliveryAdapter({db:pool,vault:credentials.vault,brevo,authorizeEquipment:scope.authorizeEquipment})).runOnce;
   }else{
-   if(typeof scope?.resolveScope!=='function')throw Error('Digest scope required');
    const scheduler=createDigestScheduler({pool,enabled:true});
    const materializer=digest.createDigestMaterializer({pool,enabled:true,resolveScope:scope.resolveScope});
    const delivery=worker('email',digest,createDigestDeliveryAdapter({db:pool,vault:credentials.vault,brevo,resolveScope:scope.resolveScope}));

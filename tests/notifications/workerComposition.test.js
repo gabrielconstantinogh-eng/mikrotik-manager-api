@@ -24,3 +24,13 @@ test('enabled publisher and delivery modes require explicit scope',()=>{
  assert.throws(()=>composeWorker({mode:'publisher',enabled:'1',pool}),/scope/);
  assert.throws(()=>composeWorker({mode:'email',enabled:'1',pool,credentials:{vault:{},apiKey:'fixture',senderEmail:'a@example.org'}}),/authorization/);
 });
+
+test('missing delivery scope prevents even provider factory construction',()=>{
+ const pool={connect(){},query(){}};
+ for(const mode of ['telegram','email','digest']){
+  let constructed=0;
+  const factory=()=>{constructed++;throw Error('Unexpected provider construction');};
+  assert.throws(()=>composeWorker({mode,enabled:'1',pool,credentials:{vault:{},token:'fixture',botId:'1',apiKey:'fixture',senderEmail:'a@example.org'},telegramFactory:factory,brevoFactory:factory}),mode==='digest'?/Digest scope/:/Equipment authorization/);
+  assert.equal(constructed,0);
+ }
+});
