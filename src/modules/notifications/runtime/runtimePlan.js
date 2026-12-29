@@ -5,7 +5,8 @@ const ROLES=Object.freeze({
  'telegram-poll':'mkm_notify_poll',
  email:'mkm_notify_email',
  digest:'mkm_notify_digest',
- maintenance:'mkm_notify_maintenance'
+ maintenance:'mkm_notify_maintenance',
+ publisher:'mkm_notify_publish'
 });
 function runtimePlan({mode,enabled='0'}={}){
  if(!Object.hasOwn(ROLES,mode)||!['0','1'].includes(enabled))throw Error('Invalid runtime configuration');

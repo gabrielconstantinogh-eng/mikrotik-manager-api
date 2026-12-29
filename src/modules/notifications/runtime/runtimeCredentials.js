@@ -2,7 +2,7 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const {createRecipientVault,normalizeDestination,id}=require('../recipientVault');
-const MODES=new Set(['telegram','telegram-poll','email','digest','maintenance']);
+const MODES=new Set(['telegram','telegram-poll','email','digest','maintenance','publisher']);
 // Read systemd LoadCredential files, never dotenv or CLI arguments.
 // The directory is chosen by systemd; exact names are internal constants.
 function readCredential(directory,name){
@@ -31,7 +31,7 @@ function decodeKey(value){
 }
 function loadRuntimeCredentials({mode,directory}={}){
  if(!MODES.has(mode))throw Error('Invalid notification runtime mode');
- if(mode==='maintenance')return Object.freeze({});
+ if(mode==='maintenance'||mode==='publisher')return Object.freeze({});
  const read=name=>readCredential(directory,name);
  const encryptionKey=decodeKey(read('vault-encryption')),lookupKey=decodeKey(read('vault-lookup'));
  let vault;

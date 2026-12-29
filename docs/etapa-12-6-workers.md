@@ -26,3 +26,33 @@ Não conectar Pool até revisar ACL/RLS e configuração libpq/pg.
 10 testes unitários novos preparados, execução pendente.
 Próximo lote: autorização por canal e funções/grants mínimos, integração
 com escritor real; não ativar serviços nem instalar units nesta fase.
+
+## Lote 12.6.3–12.6.4 — fundação ACL e captura transacional
+Migration 046, desligada por padrão. Trigger SECURITY DEFINER com search_path
+fixo, sem SQL dinâmico, captura INSERT aberto/pontual e primeira resolução
+dos tipos permitidos em monitoring_events, atomicamente com o evento.
+Cobre writers existentes sem modificar serviços JS. Rollback do evento
+reverte captura. Nenhum I/O externo, fanout ou leitura de destinatário no
+trigger. Falha SQL da captura reverte transação quando habilitada: não
+engolir perda de intenção. Operação deve monitorar esse risco.
+Recuperação de qualidade não reutiliza pathVerified da abertura; evidência
+WAN routeScope permanece falsa até integração confiável. Não retroalimentar
+eventos anteriores à ativação; resolução de incidente anterior pode ser
+capturada, política futura decide se notifica. Não há backfill.
+WAN transition repository ainda é lab-only: trigger não ativa coletor WAN.
+Inbox guarda IDs e evidência mínima; retenção/decommission deve tratar FK.
+ACL candidata separada da migration, seis roles NOLOGIN, NOINHERIT sem
+BYPASSRLS. RLS separa Telegram/email em outbox e recipients, grants de
+colunas para entrega, manutenção sem ciphertext, publisher somente leitura
+inbox por ora. Peer fragments separados, não instalados. Poll proof,
+scheduler/materializer, fanout, autorização de equipamento e lock/audit
+contracts ainda não possuem grants suficientes; NÃO habilitar login.
+RLS/grants definitivos e testes de execução sob roles ainda pendentes.
+Não conceder UPDATE users.is_active só para FOR SHARE. Preferir funções
+estreitas revisadas para locks. Trigger de captura não concede direitos
+diretos novos à API. Não afirmar fanout transacional já pronto: intenção
+de transição durável na transação original, distribuição em transação
+posterior será 12.6.5. Escopo de destinatários precisa ser explicitamente
+definido antes de distribuir; não presumir autorização global.
+Dois rehearsals SQL adicionados ao harness descartável, execução pendente.
+Novo modo publisher sem credenciais de provedor. Nenhuma implantação.
