@@ -188,3 +188,21 @@ adicional verifica que fábrica de provedor não é chamada sem escopo.
 Não relaxar validação de credenciais. API completa, PostgreSQL e
 systemd ainda não executados nesta rodada (fail-fast). Nenhum serviço
 operacional iniciado. Correção aguarda nova execução agrupada.
+
+### Segunda execução — regressão agrupada aprovada (a98c674)
+Operador reportou 228/228 testes de notificações aprovados, zero falhas
+e skips, 6,085s. API: 930 testes, 922 aprovados, 8 skips condicionais,
+zero falhas, 39,029s. Harness PostgreSQL 001–048 concluído, incluindo
+ACL, autenticação peer das seis roles, rate limit, retenção e recuperação
+entre sessões. Marcadores finais MKM_NOTIFICATION_SESSION_RECOVERY_OK,
+MKM_STAGE_11_DATABASE_SECURITY_OK e MKM_STAGE12_6_REGRESSION_OK.
+systemd-analyze verify das cópias temporárias passou. Tempo total 1m42s.
+Logs do operador: /tmp/mkm-notification-regression.cKll9Q.
+Aprovação restrita ao roteiro executado: não constitui aprovação de
+restart real dos seis processos, entrega integrada, ACL completas de
+publisher/poll/digest, escopo de equipamentos ou lifecycle. Não somar
+228 aos 930, pois a suíte API inclui notifications. Nenhum deploy.
+Próximo lote: completar contratos operacionais e testes de integração
+com transporte simulado, processos reais e banco descartável; medir
+recuperação após interrupção e evitar reenvio ambíguo de email.
+REVIEWED_MODES permanece vazio até homologação e revisão de rollout.
