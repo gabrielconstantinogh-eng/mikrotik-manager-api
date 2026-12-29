@@ -130,3 +130,33 @@ maintenance, roles NOLOGIN. Quatro testes unitários novos e rehearsal
 SQL de buckets/recibos/ACL adicionados; ainda faltam fixtures de ledger,
 snapshots, jobs ativos, concorrência e decommission. Não executados.
 Sem implantação, sem alteração da retenção de telemetria existente.
+
+## 12.6.8 — systemd e observabilidade (preparação)
+Seis units individuais em deploy/notifications, sysusers candidato,
+.env.example sem segredos e flag 0, diretório de código separado
+/opt/mikrotik-manager/notification-runtime (planejado, root-owned,
+não gravável pelas contas de serviço). LoadCredential por modo.
+Publisher/manutenção sem credenciais, PrivateNetwork e AF_UNIX.
+Demais serviços precisam HTTPS e DNS; restrição de famílias não é
+allowlist de destinos. Sem capacidades Linux, ProtectSystem=strict,
+ProtectHome, no core dumps, TasksMax 32, MemoryMax 128 MiB (digest 256),
+CPUQuota 25% (digest 50%), valores iniciais a medir na VPS.
+Restart on-failure 10s, 5 starts/300s, 60s de stop, status 78 não reinicia.
+SIGTERM/SIGINT abortam supervisor entre ciclos; entrega em voo termina
+dentro dos deadlines existentes ou systemd encerra após timeout.
+Sem garantia de exatamente uma vez externa após kill.
+Entrypoint valida identidade Linux, configuração e socket/role SQL.
+Gates: flag 0, ConditionPathExists runtime-reviewed e REVIEWED_MODES
+vazio no código. Mesmo flag 1 não conecta ou lê credenciais. Não criar
+marker nem habilitar units nesta fase. Bloqueio deliberado enquanto
+escopo/ACL/contratos de lifecycle não homologados.
+Logs JSON no journald: estados relevantes, resumo de ciclos a cada 60s,
+contadores de manutenção/poll/scheduler permitidos; nenhum erro bruto,
+ID, destino, token ou payload. Sem endpoint HTTP ou arquivo de estado.
+Não é health check de ponta a ponta: processo ativo não garante entrega.
+Backlog/idade/leases/pausas e métricas de cobertura ainda precisam
+consulta segura e alertas; configurar retenção journald no rollout,
+sem alterar journald global nesta fase. Sete testes unitários novos,
+não executados. Validar units via systemd-analyze verify na VPS
+descartável, além de testes reais de start/stop/restart e peer.
+Nenhum serviço instalado, nenhuma conta criada, sem deploy.

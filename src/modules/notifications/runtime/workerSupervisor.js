@@ -12,7 +12,7 @@ function createWorkerSupervisor({name,enabled=false,runOnce,report=()=>{},
   throw Error('Invalid worker dependencies');
  integer(idleMs,100,60000);integer(activeMs,100,60000);integer(maxBackoffMs,1000,300000);
  let running=false;
- function emit(status,failures=0){report(Object.freeze({worker:name,status,failures}));}
+ function emit(status,failures=0,metrics){report(Object.freeze({worker:name,status,failures,...(metrics?{metrics}:{})}));}
  async function run({signal}={}){
   if(!signal||typeof signal.aborted!=='boolean'||typeof signal.addEventListener!=='function')throw Error('AbortSignal required');
   if(!enabled)return {status:'disabled'};
@@ -33,7 +33,7 @@ function createWorkerSupervisor({name,enabled=false,runOnce,report=()=>{},
      delay=Math.min(maxBackoffMs,1000*2**Math.min(failures-1,18));
     }
     if(result&&STATUSES.has(result.status)){
-     emit(result.status);
+     emit(result.status,0,result.summary??result);
      if(result.status==='identity_mismatch'||result.status==='disabled')return {status:result.status};
      if(result.status==='stopped')break;
      if(result.status==='backoff'){
