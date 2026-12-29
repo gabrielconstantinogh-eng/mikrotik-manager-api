@@ -1,0 +1,88 @@
+'use strict';
+const {runtimePlan}=require('./runtimePlan');
+const {createWorkerSupervisor}=require('./workerSupervisor');
+const {createNotificationWorker}=require('../notificationDeliveryWorker');
+const {createTelegramClient}=require('../telegram/telegramClient');
+const {createTelegramDeliveryAdapter}=require('../telegram/telegramDeliveryAdapter');
+const {createTelegramPolling}=require('../telegram/telegramPolling');
+const {createBrevoClient}=require('../email/brevoClient');
+const {createEmailDeliveryAdapter}=require('../email/emailDeliveryAdapter');
+const {createDigestDeliveryAdapter}=require('../digest/digestDeliveryAdapter');
+const {createDigestScheduler}=require('../digest/digestScheduler');
+const outbox=require('../notificationOutboxRepository');
+const digest=require('../digest/digestOutboxRepository');
+const {createTransitionPublisher}=require('./transitionPublisher');
+function bindRepository(pool,repository){
+ return Object.freeze({
+  claimNext:args=>repository.claimNext(pool,args),
+  acknowledge:args=>repository.acknowledge(pool,args),
+  reject:args=>repository.reject(pool,args)
+ });
+}
+// Composition is explicit, with trusted dependencies. No import side effects.
+// This is a laboratory/runtime contract, not authorization to start production.
+function composeWorker({mode,enabled='0',pool,credentials={},scope,report,wait,
+ telegramFactory=createTelegramClient,brevoFactory=createBrevoClient}={}){
+ const plan=runtimePlan({mode,enabled});
+ if(!plan.enabled)return createWorkerSupervisor({name:mode,runOnce:async()=>({status:'disabled'})});
+ if(!pool||typeof pool.query!=='function'||typeof pool.connect!=='function')throw Error('Worker pool required');
+ const worker=(channel,repository,deliver)=>createNotificationWorker({
+  enabled:true,channel,repository:bindRepository(pool,repository),deliver});
+ let runOnce,idleMs=2000,activeMs=250;
+ if(mode==='publisher'){
+  runOnce=createTransitionPublisher({pool,scope}).runOnce;
+ }else if(mode==='maintenance'){
+  idleMs=60000;activeMs=60000;
+  runOnce=async({signal})=>{
+   await outbox.sweep(pool);
+   if(!signal.aborted)await digest.sweep(pool);
+   return {status:'completed'};
+  };
+ }else if(mode==='telegram'||mode==='telegram-poll'){
+  if(!credentials.vault||!credentials.token||!credentials.botId)throw Error('Telegram credentials required');
+  const telegram=telegramFactory({token:credentials.token});
+  if(mode==='telegram-poll'){
+   runOnce=createTelegramPolling({pool,telegram,vault:credentials.vault,botId:credentials.botId,enabled:true}).runOnce;
+   activeMs=1000;
+  }else{
+   if(typeof scope?.authorizeEquipment!=='function')throw Error('Equipment authorization required');
+   const deliver=createTelegramDeliveryAdapter({db:pool,vault:credentials.vault,telegram,authorizeEquipment:scope.authorizeEquipment});
+   const delivery=worker('telegram',outbox,deliver);
+   // Authenticate actual bot before claiming; mismatch must stop the supervisor.
+   let verified=false;
+   runOnce=async({signal})=>{
+    if(!verified){
+     const me=await telegram.getMe({signal});
+     if(me.id!==credentials.botId)return {status:'identity_mismatch'};
+     verified=true;
+    }
+    if(signal.aborted)return {status:'stopped'};
+    return delivery.runOnce();
+   };
+  }
+ }else{
+  if(!credentials.vault||!credentials.apiKey||!credentials.senderEmail)throw Error('Brevo credentials required');
+  const brevo=brevoFactory({apiKey:credentials.apiKey,senderEmail:credentials.senderEmail});
+  if(mode==='email'){
+   if(typeof scope?.authorizeEquipment!=='function')throw Error('Equipment authorization required');
+   runOnce=worker('email',outbox,createEmailDeliveryAdapter({db:pool,vault:credentials.vault,brevo,authorizeEquipment:scope.authorizeEquipment})).runOnce;
+  }else{
+   if(typeof scope?.resolveScope!=='function')throw Error('Digest scope required');
+   const scheduler=createDigestScheduler({pool,enabled:true});
+   const materializer=digest.createDigestMaterializer({pool,enabled:true,resolveScope:scope.resolveScope});
+   const delivery=worker('email',digest,createDigestDeliveryAdapter({db:pool,vault:credentials.vault,brevo,resolveScope:scope.resolveScope}));
+   runOnce=async({signal})=>{
+    const scheduled=await scheduler.runOnce();
+    if(signal.aborted)return {status:'stopped'};
+    const built=await materializer.runOnce();
+    if(signal.aborted)return {status:'stopped'};
+    const sent=await delivery.runOnce();
+    if(sent.status!=='idle')return sent;
+    if(built.status!=='idle')return built;
+    return scheduled.pending>0?{status:'completed'}:{status:'idle'};
+   };
+  }
+ }
+ return createWorkerSupervisor({name:mode,enabled:true,runOnce,report,wait,idleMs,activeMs});
+}
+module.exports={composeWorker,bindRepository};

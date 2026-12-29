@@ -5,9 +5,9 @@ const {formatTelegramNotification}=require('./telegramMessageFormatter');
 // Internal worker only. The delivery lease is never sent to Telegram.
 // Read the event and destination from the same authorized, live lease;
 // never trust provider destinations or rendered text from callers.
-function createTelegramDeliveryAdapter({db,vault,telegram}={}){
+function createTelegramDeliveryAdapter({db,vault,telegram,authorizeEquipment=null}={}){
  if(!db||typeof db.query!=='function'||!vault||typeof vault.open!=='function'||
-    !telegram||typeof telegram.sendMessage!=='function')
+    !telegram||typeof telegram.sendMessage!=='function'||(authorizeEquipment!==null&&typeof authorizeEquipment!=='function'))
   throw Error('Telegram delivery dependencies required');
  async function deliver(payload,{signal,lease}={}){
   if(payload?.channel!=='telegram')throw Error('Invalid delivery channel');
@@ -40,6 +40,7 @@ function createTelegramDeliveryAdapter({db,vault,telegram}={}){
   `,[lease.id,lease.token,payload.eventId,payload.eventAction,payload.recipientRef]);
   if(result.rows.length!==1)return {outcome:'permanent_failure'};
   const row=result.rows[0];
+  if(authorizeEquipment!==null&&(await authorizeEquipment(db,{recipientId:payload.recipientRef,equipmentId:row.equipment_id}))!==true)return {outcome:'permanent_failure'};
   let chatId,text;
   try{
    chatId=vault.open({userId:row.user_id,channel:'telegram',

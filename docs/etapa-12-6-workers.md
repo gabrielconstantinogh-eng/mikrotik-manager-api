@@ -56,3 +56,23 @@ posterior será 12.6.5. Escopo de destinatários precisa ser explicitamente
 definido antes de distribuir; não presumir autorização global.
 Dois rehearsals SQL adicionados ao harness descartável, execução pendente.
 Novo modo publisher sem credenciais de provedor. Nenhuma implantação.
+
+## 12.6.5 — composição e publisher (primeiro lote)
+Composição injetável dos seis modos, desligada por padrão. Supervisor
+executa worker Telegram, polling, email urgente, scheduler/materializer/
+delivery digest, sweeps e publisher. Telegram valida identidade antes de
+claim e revalida escopo por callback na entrega (default legado preservado
+para laboratório). Publisher serializa via advisory xact lock, seleciona
+uma inbox pendente, distribui até 100 destinatários explicitamente
+autorizados, e marca processado na mesma transação. Rollback integral
+em falha. Expira transições com mais de 5min; não reconstitui abertura já
+resolvida. Sem I/O externo na transação. Evidência WAN e completude
+histórica permanecem conservadoras; recorrência não é inferida no runtime.
+Sem resolver de escopo operacional ou grants adicionais neste lote.
+Callbacks são contratos internos a implementar, não flags HTTP.
+Não há entrypoint de produção: roles NOLOGIN e locks/grants de publisher,
+poll e digest ainda insuficientes. Precisamos completar resolver explícito,
+contratos de lock e RLS, política de perda de cobertura do digest e
+recuperações antes de habilitar. Limite 100 provisório, falha fechada
+sem truncar; fila pode bloquear em falhas persistentes, tratamento em
+12.6.7. Nove testes novos preparados, não executados. Sem deploy.
