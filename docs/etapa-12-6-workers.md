@@ -507,3 +507,41 @@ entrega real do provedor. Fixtures retrodatadas apenas no container.
 Roteiro ainda não executado; não declarar encerramento aprovado.
 Units definitivas e políticas de supressão/continuidade continuam
 bloqueios de implantação. REVIEWED_MODES vazio.
+
+## 12.6.10F — homologação complementar aprovada e transição para 12.7
+Evidência: saída da VPS fornecida pelo usuário, revisão fcdcef0,
+MKM_NOTIFICATION_PROCESS_LAB=1 e MKM_NOTIFICATION_FUNCTIONAL_LAB=1,
+duração 1m21s. Migrations 001–056, ACL e peer isolation novamente
+aprovados; runtime Node v26.13.1 e libatomic isolada operacionais.
+
+Marcadores confirmados:
+- MKM_NOTIFICATION_DIGEST_DELIVERY_OK
+- MKM_NOTIFICATION_EMAIL_AMBIGUITY_OK
+- MKM_NOTIFICATION_CONCURRENT_SCOPE_REVOCATION_OK
+- MKM_NOTIFICATION_FUNCTIONAL_LAB_OK
+- MKM_NOTIFICATION_PROCESS_LAB_OK
+
+Digest: materialização de snapshot não vazio de janela sintética
+elegível, vault, limitador, entrega Brevo simulado e ACK persistente.
+Email: aceitação simulada seguida de perda de resposta, estado dead,
+UNKNOWN_OUTCOME, uma tentativa/aceitação observada. Revogação:
+duas sessões reais, espera pelo lock de destinatário do publisher,
+cancelamento de job e ausência de ressurreição após regrant.
+Não confundir com corrida de publicação inteira ou envio em voo.
+
+Resultados acumulados das rodadas: 245 testes de notificações,
+939 testes gerais aprovados e 8 skips condicionais (a452703);
+PostgreSQL/ACL, sondas systemd, laboratório carga/restart (c3da714)
+e laboratório funcional (fcdcef0) aprovados. Não houve uma única
+regressão completa no mesmo commit; alterações após a452703 são
+de laboratório/documentação. Encerramento funcional dos cenários
+delimitados da 12.6 aprovado para iniciar desenvolvimento 12.7,
+não autorização de implantação.
+Limitações transferidas como critérios de 12.8/12.9: integração das
+units definitivas com identidades peer/credenciais, entrega com
+provedores reais no runtime final, cobertura de coleta contínua e
+supressões legítimas (resumos vazios continuam bloqueados), corrida
+com envio externo já iniciado, análise CPU/RSS, recuperação de
+falhas ambíguas de email antes da aceitação. Sem garantia exactly-once.
+REVIEWED_MODES permanece vazio; não habilitar captura, aplicar
+migrations em produção ou fazer merge automaticamente.
