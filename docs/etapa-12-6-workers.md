@@ -392,3 +392,23 @@ concorrência e política de retenção dos registros de escopo.
 Corrige fixtures de monitoring_settings habilitado com credenciais
 sintéticas exigidas pela migration 003. Nenhuma credencial real.
 Teste SQL preparado, não executado. REVIEWED_MODES vazio.
+
+## 12.6.10D/E — contratos integrados de materialização e revogação (lote 9)
+Migration 056: lock de destinatário antes de inserir/remover escopo,
+grant timestamp do servidor, serialização com publisher/digest que
+já detêm lock de destinatário. Revalidação de scope na intenção/ledger.
+Contratos de leitura do run pendente, projeção limitada e finalize;
+sem UPDATE direto de snapshot nem SELECT de ledger. Integra materializer
+e adapter com recordedHistoryComplete separado de historyComplete.
+Resumo NÃO vazio de eventos registrados, somente quando todos os
+guardas existentes passam. Rótulo explícito de cobertura limitada;
+não prova observação contínua. Resumo vazio segue bloqueado. Não
+trata supressões legítimas como cobertura: ainda pode bloquear relatório.
+Finalize valida forma, escopo, janela, mas confia no worker para
+agregação; não atesta conteúdo byte a byte nem todos os races de
+estado/captura. Falhas de lock revertem transação; não garante cancelar
+envio externo já iniciado. Testes negativos ACL e três unitários
+preparados; faltam fixture positiva sob role, teste concorrente real,
+decisões de supressão duráveis, cobertura de observações e validação
+de todas migrations/contratos. Não declarar quatro frentes concluídas.
+REVIEWED_MODES vazio; sem produção ou execução na VPS.

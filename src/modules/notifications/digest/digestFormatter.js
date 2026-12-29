@@ -13,6 +13,7 @@ function formatDigest(snapshot){
  const from=date(snapshot.from),to=date(snapshot.to);
  if(Date.parse(to)<=Date.parse(from))throw Error('Invalid digest window');
  const lines=['Período (UTC): '+from+' até '+to,
+  ...(snapshot.coverage==='recorded_events_only'?['Cobertura: incidentes registrados e contabilizados; não comprova monitoramento contínuo.']:[]),
   'Equipamentos afetados: '+count(snapshot.affectedEquipmentCount),
   'Aberturas: '+count(snapshot.opened)+' | Resoluções: '+count(snapshot.resolved)+
   ' | Em andamento ao fim: '+count(snapshot.ongoing)+' | Transições WAN: '+count(snapshot.transitions)];

@@ -22,7 +22,7 @@ function createDigestDeliveryAdapter({db,vault,brevo,resolveScope}={}){
   if(result.rows.length!==1)return {outcome:'permanent_failure'};
   const row=result.rows[0];
   const scope=await resolveScope(db,{recipientId:payload.recipientRef,from:row.window_start,to:row.window_end});
-  if(scope?.historyComplete!==true||!Array.isArray(scope.equipmentIds))return {outcome:'temporary_failure'};
+  if((row.snapshot?.coverage==='recorded_events_only'?scope?.recordedHistoryComplete!==true:scope?.historyComplete!==true)||!Array.isArray(scope.equipmentIds))return {outcome:'temporary_failure'};
   let message;
   try{
    const allowed=new Set(scope.equipmentIds.map(x=>id(x,'equipmentId')));

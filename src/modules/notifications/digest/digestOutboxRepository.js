@@ -27,20 +27,20 @@ function createDigestMaterializer({pool,resolveScope,enabled=false,contracts=nul
    if(!await (contracts?contracts.lockRecipient:lockRecipient)(c,{recipientId,skipLocked:true}))return {status:'unavailable'};
    const p=await (contracts?contracts.lockPreferences:readLockedPreferences)(c,recipientId);
    if(!p?.digest_enabled)return {status:'unavailable'};
-   const rows=await c.query(`
+   const rows=contracts?await c.query('SELECT * FROM public.mkm_notify_digest_pending($1::bigint,$2::bigint)',[runId,recipientId]):await c.query(`
     SELECT id::text,window_start,window_end,send_empty,statement_timestamp() AS now_at
     FROM public.notification_digest_runs WHERE id=$1::bigint AND recipient_id=$2::bigint AND status='pending' FOR UPDATE
    `,[runId,recipientId]);
    const d=rows.rows[0];if(!d)return {status:'unavailable'};
    const end=timestamp(d.window_end),now=timestamp(d.now_at);
    if(now-end>MAX_CATCHUP_MS){
-    await c.query("UPDATE public.notification_digest_runs SET status='skipped_expired',updated_at=statement_timestamp() WHERE id=$1::bigint",[runId]);
+    if(contracts){const x=await c.query("SELECT public.mkm_notify_digest_finalize($1::bigint,$2::bigint,'skipped_expired',NULL) AS done",[runId,recipientId]);if(x.rows[0]?.done!==true)return {status:'unavailable'};}else await c.query("UPDATE public.notification_digest_runs SET status='skipped_expired',updated_at=statement_timestamp() WHERE id=$1::bigint",[runId]);
     return {status:'skipped_expired'};
    }
    const scope=await resolveScope(c,{recipientId,from:d.window_start,to:d.window_end});
-   if(scope?.historyComplete!==true||!Array.isArray(scope.equipmentIds))return {status:'scope_unavailable'};
+   if((contracts?scope?.recordedHistoryComplete!==true:scope?.historyComplete!==true)||!Array.isArray(scope.equipmentIds))return {status:'scope_unavailable'};
    const equipmentIds=[...new Set(scope.equipmentIds.map(x=>id(x,'equipmentId')))];
-   const events=await c.query(`
+   const events=contracts?await c.query('SELECT * FROM public.mkm_notify_digest_projection($1::bigint,$2::bigint)',[runId,recipientId]):await c.query(`
     SELECT e.id::text AS "eventId",e.equipment_id::text AS "equipmentId",e.interface_id::text AS "interfaceId",
      e.event_type AS "eventType",e.severity,e.started_at AS "startedAt",e.resolved_at AS "resolvedAt"
     FROM public.notification_email_digest_events x JOIN public.monitoring_events e ON e.id=x.event_id
@@ -50,13 +50,15 @@ function createDigestMaterializer({pool,resolveScope,enabled=false,contracts=nul
     ORDER BY e.id LIMIT 50001
    `,[recipientId,equipmentIds,d.window_start,d.window_end]);
    const snapshot=buildDailyDigest({from:d.window_start,to:d.window_end,events:events.rows,authorizedEquipmentIds:equipmentIds,historyComplete:true});
+   if(contracts){snapshot.coverage='recorded_events_only';if(snapshot.groups.length===0)return {status:'scope_unavailable'};}
    const empty=snapshot.groups.length===0;
    const status=empty&&!d.send_empty?'skipped_empty':'queued';
    // Validate renderer before committing the immutable snapshot.
    if(status==='queued')formatDigest(snapshot);
    const json=status==='queued'?JSON.stringify(snapshot):null;
    if(json!==null&&Buffer.byteLength(json)>1900000)throw Error('Digest snapshot too large');
-   await c.query(`
+   if(contracts){const x=await c.query('SELECT public.mkm_notify_digest_finalize($1::bigint,$2::bigint,$3,$4::jsonb) AS done',[runId,recipientId,status,json]);if(x.rows[0]?.done!==true)return {status:'scope_unavailable'};}
+   else await c.query(`
     UPDATE public.notification_digest_runs SET status=$2,snapshot=$3::jsonb,
     next_attempt_at=CASE WHEN $2='queued' THEN statement_timestamp() ELSE NULL END,updated_at=statement_timestamp()
     WHERE id=$1::bigint

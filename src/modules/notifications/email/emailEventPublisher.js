@@ -80,7 +80,7 @@ function createEmailEventPublisher({authorizeEquipment,readEvidence,contracts=nu
   }
   const decision=decideEmailNotification({...input,recurrenceTriggered});
   if(p.digest_enabled&&contracts){
-   await contracts.recordDigest(c,{eventId,eventAction,recipientId});
+   if(!await contracts.recordDigest(c,{eventId,eventAction,recipientId}))return {status:'suppressed',reason:'digest_scope_changed'};
   }else if(p.digest_enabled){
    await c.query(`
     INSERT INTO public.notification_email_digest_events(recipient_id,event_id) VALUES($1::bigint,$2::bigint)
