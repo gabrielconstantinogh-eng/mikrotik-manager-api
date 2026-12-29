@@ -1,5 +1,6 @@
 'use strict';
 const {createDeliveryRateLimiter}=require('./rateLimiter');
+const {createNotificationMaintenance}=require('./notificationMaintenance');
 const {runtimePlan}=require('./runtimePlan');
 const {createWorkerSupervisor}=require('./workerSupervisor');
 const {createNotificationWorker}=require('../notificationDeliveryWorker');
@@ -36,11 +37,7 @@ function composeWorker({mode,enabled='0',pool,credentials={},scope,report,wait,
   runOnce=createTransitionPublisher({pool,scope}).runOnce;
  }else if(mode==='maintenance'){
   idleMs=60000;activeMs=60000;
-  runOnce=async({signal})=>{
-   await outbox.sweep(pool);
-   if(!signal.aborted)await digest.sweep(pool);
-   return {status:'completed'};
-  };
+  runOnce=createNotificationMaintenance({pool,enabled:true}).runOnce;
  }else if(mode==='telegram'||mode==='telegram-poll'){
   if(!credentials.vault||!credentials.token||!credentials.botId)throw Error('Telegram credentials required');
   const telegram=telegramFactory({token:credentials.token});

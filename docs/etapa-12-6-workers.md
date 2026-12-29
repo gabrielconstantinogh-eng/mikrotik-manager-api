@@ -101,3 +101,32 @@ prova não enviada até expirar; corrigir antes de endpoint. Confirmação
 Telegram continua limitada por prova/recibos, falta orçamento por chat
 e pausa 429 no enrollment. Retenção dos buckets na 12.6.7.
 Três testes unitários e rehearsal SQL novos, não executados. Sem deploy.
+
+## 12.6.7 — manutenção e retenção (lote inicial)
+Migration 048 e função SECURITY DEFINER allowlist de 10 etapas. Um lote
+de até 100 por etapa por ciclo de 60s, SKIP LOCKED, advisory xact lock
+exclusivo de retenção, clock do banco, sem SQL dinâmico. Sweeps existentes
+executados primeiro; contadores somente. Commits independentes, sem
+I/O de provedores. Expira inbox pendente capturada há mais de 10min
+(inclusive poison/future rows); isso pode implicar perda de notificação,
+não afirmar cobertura completa do digest após gaps. Buckets após
+expires_at (janela + 2 dias), recibos Telegram após 30 dias, provas
+consumidas após 30 dias, marcadores de recorrência após 30 dias.
+Prova pendente expirada preservada para renew. Ledger de incidentes
+resolvidos há mais de 7 dias somente quando cursor e runs pendentes
+não precisam deles; preferências bloqueadas, sem apagar abertos.
+Snapshots terminais após 30 dias; metadados de filas/inbox/digest após
+90 dias com guardas de dependência. Outbox e inbox de incidente aberto
+preservados inclusive abertura aceita para futura recuperação. Digest
+identity preservada se cursor não avançou. Não apagar destinatários,
+audit_logs, monitoring_events, métricas, chaves ou pausas de provedor.
+Retenção limitada, não garantia de tamanho máximo em disco. Os FKs
+RESTRICT ainda podem bloquear exclusão de equipamento/interface e
+decommission purge (inclusive incidentes abertos); precisa contrato
+explícito de lifecycle antes de deploy, não usar CASCADE indiscriminado.
+Não remover recibos necessários ao replay antigo fora da janela assumida;
+revisar política de Telegram antes de deploy. Permissão EXECUTE só para
+maintenance, roles NOLOGIN. Quatro testes unitários novos e rehearsal
+SQL de buckets/recibos/ACL adicionados; ainda faltam fixtures de ledger,
+snapshots, jobs ativos, concorrência e decommission. Não executados.
+Sem implantação, sem alteração da retenção de telemetria existente.

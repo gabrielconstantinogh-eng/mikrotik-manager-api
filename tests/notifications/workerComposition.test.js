@@ -6,11 +6,11 @@ test('all six modes disabled without database or credentials',async()=>{
   const w=composeWorker({mode});assert.equal((await w.run({signal:new AbortController().signal})).status,'disabled');
  }
 });
-test('maintenance runs both sweep repositories without credentials',async()=>{
+test('maintenance runs both sweeps and bounded retention without credentials',async()=>{
  const calls=[],controller=new AbortController();
- const w=composeWorker({mode:'maintenance',enabled:'1',pool:{connect(){},async query(sql){calls.push(sql);return {rowCount:0};}},
+ const w=composeWorker({mode:'maintenance',enabled:'1',pool:{connect(){},async query(sql){calls.push(sql);return {rowCount:0,rows:[{affected:0}]};}},
  wait:async()=>controller.abort()});
- await w.run({signal:controller.signal});assert.equal(calls.length,2);
+ await w.run({signal:controller.signal});assert.equal(calls.length,12);
  assert.match(calls[0],/notification_outbox/);assert.match(calls[1],/notification_digest_runs/);
 });
 test('telegram identity mismatch stops before claiming jobs',async()=>{
