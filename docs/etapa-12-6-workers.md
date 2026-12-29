@@ -445,3 +445,47 @@ não abrir rede. Compatibilidade ABI ainda depende da imagem local.
 Reexecutar apenas PROCESS_LAB; resultados anteriores permanecem
 registrados para a revisão a452703. Correção ainda não executada.
 REVIEWED_MODES vazio, nenhuma ativação de produção.
+
+## 12.6.10F — segunda homologação: laboratório multiprocesso aprovado
+Evidência: saída da VPS fornecida em 28/12/2026, revisão c3da714,
+execução isolada de MKM_NOTIFICATION_PROCESS_LAB=1, duração 2m18s.
+Correção libatomic validada: ldd sem dependências ausentes, Node
+v26.13.1, carregamento pg, fixture e seis processos peer operacionais.
+Migrations 001–056 e ACL repetidas no container; inclusive fixture
+positiva de materialização SQL e isolamento peer de seis roles.
+
+Marcadores obtidos:
+- MKM_NOTIFICATION_CRASH_RECLAIM_OK
+- MKM_NOTIFICATION_STORM_DEFERRED_OK
+- MKM_NOTIFICATION_POSTGRES_RESTART_OK
+- MKM_NOTIFICATION_PROCESS_SMOKE_OK
+- MKM_NOTIFICATION_PROCESS_LAB_OK
+
+Carga: 100 equipamentos adicionais, 200 intenções novas, 4 anteriores.
+Email 10 delivered + 92 queued; Telegram 29 delivered + 73 queued.
+Total 204: 39 delivered, 165 queued, nenhum registro faltante na
+amostra. O teste confirma adiamento persistente, não entrega eventual
+de todas as mensagens. Aceitação duplicada Telegram no crash é
+esperada; não há garantia exatamente uma vez.
+Restart real controlado do postmaster: parada/início, mesmos PIDs,
+rollback de transação aberta, estado persistido e ciclos retomados.
+Provedores pausados nesse trecho: não comprova nova entrega após restart.
+
+Resultado acumulado de duas rodadas: seis grupos aprovados
+(NOTIFICATIONS/API/POSTGRES/SYSTEMD/SYSTEMD_RUNTIME em a452703;
+PROCESS_LAB em c3da714). Não houve execução consolidada única verde
+no mesmo commit; alteração c3da714 restrita ao harness e documentação.
+Não somar 245 testes de notificações aos 939 aprovados da API.
+Medições CPU/RSS ainda não analisadas; logs locais
+/tmp/mkm-notify-process-lab.F44bcw. Nenhuma afirmação de capacidade
+de produção a partir desta carga.
+
+Pendências antes de implantação: concorrência real de revogação,
+entrega integrada de Digest não vazio com janela elegível (fixture
+SQL positiva não equivale a envio), lacunas de observação e decisões
+de supressão, operação das units definitivas com peer e credenciais,
+casos email ambíguo no laboratório real. Sondas systemd são sintéticas.
+REVIEWED_MODES permanece vazio. Não aplicar migrations na produção,
+não habilitar captura ou serviços, não realizar merge automaticamente.
+A etapa de regressão dos cenários implementados está aprovada;
+a autorização de produção permanece separada.
