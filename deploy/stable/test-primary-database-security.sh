@@ -140,6 +140,10 @@ echo '===== NOTIFICATION WORKER CONTRACTS ====='
 sql mikrotik_manager < deploy/notifications/worker-contract-grants.sql
 sql mikrotik_manager < tests/notifications/workerContracts.primary.postgres.sql
 
+echo '===== NOTIFICATION EQUIPMENT LIFECYCLE ====='
+{ printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/051_notification_equipment_lifecycle.sql; } | sql mikrotik_manager
+sql mikrotik_manager < tests/notifications/equipmentLifecycle.primary.postgres.sql
+
 # Explicit mappings for each technical OS account, including root enrollment.
 docker exec "$cid" sh -ec '
  while read -r map os role; do

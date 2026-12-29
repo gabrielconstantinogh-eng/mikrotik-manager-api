@@ -244,3 +244,31 @@ de hash SQL não promete tempo constante; poller precisa validar chat
 antes de chamar confirm, não é API pública. Não afirmar permissões
 definitivas concluídas. Três testes JS e roteiro SQL ACL/negação
 adicionados, não executados. REVIEWED_MODES vazio, sem deploy.
+
+## 12.6.10C — compatibilidade com descomissionamento (lote inicial)
+Migration 051: trigger no enqueue gerenciado cancela outbox ativa,
+expira inbox, remove escopos, ledger e marcadores do equipamento.
+Cancela digest inteiro afetado (inclusive misto), sem tentar reconstruir
+relatório parcial. Arquivamento preserva eventos e entregas terminais.
+BEFORE DELETE de inventário limpa explicitamente referências restritivas
+antes do cascade existente; purge apaga outbox/inbox e snapshots terminais
+que contêm equipamento, preserva contagens na auditoria e identidade dos
+resumos. Não altera guard de exclusão gerenciada nem grants da API.
+Funções sem EXECUTE para workers/API, search_path fixo. Captura nova
+para equipamento com registro de descomissionamento é suprimida.
+Limpeza e operação original são atômicas; falha reverte ambas.
+Decisões: cancelar relatório misto é conservador e pode omitir outros
+equipamentos naquele dia; não apagar destinatários ou preferências.
+Histórico de entrega de equipamento purgado não é preservado individualmente,
+somente auditoria agregada (purge significa apagar telemetria).
+Envio já em voo não pode ser desfeito. Locks podem concorrer com
+publisher/materializer/monitor, precisam teste concorrente; advisory
+global do publisher não resolve todos os races. Limpeza não é em lotes
+e pode exceder timeout em inventário grande, dimensionar antes de rollout.
+Exclusão isolada de interfaces, reativação, desativação de usuário,
+cobertura histórica de digest e contratos restantes de B ainda pendentes.
+Teste SQL preparado de cleanup interno, exclusão comum, preservação
+de outro equipamento e ACL; não é teste completo de purge gerenciado.
+Precisa fixture real de enqueue/archive/purge, rollback sob API,
+concorrência e snapshots mistos antes de aprovação.
+REVIEWED_MODES vazio. Nenhum comando em produção, testes não executados.
