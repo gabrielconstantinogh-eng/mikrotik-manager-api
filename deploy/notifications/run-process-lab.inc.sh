@@ -14,16 +14,37 @@ run_notification_process_lab(){
  # pulls, host socket bind mounts or installation of host OS identities.
  docker exec "$cid" mkdir -p /tmp/mkm-process-lab /opt/mkm-process-lab
  docker cp "$nodebin" "$cid:/usr/local/bin/mkm-lab-node"
+ # Supply only libatomic if the image lacks it. Keep host libraries out of
+ # PostgreSQL's search path; never copy/replace libc or the dynamic loader.
+ local atomic_source
+ docker exec "$cid" mkdir -p /opt/mkm-lab-native
+ if docker exec "$cid" ldd /usr/local/bin/mkm-lab-node | grep -F 'libatomic.so.1 => not found' >/dev/null; then
+  atomic_source="$(ldd "$nodebin" | awk '$1=="libatomic.so.1" && $2=="=>" && $3 ~ /^\// {print $3;exit}')"
+  test -n "$atomic_source"
+  atomic_source="$(readlink -f "$atomic_source")"
+  test -f "$atomic_source"
+  docker cp "$atomic_source" "$cid:/opt/mkm-lab-native/libatomic.so.1"
+  docker exec "$cid" chmod 644 /opt/mkm-lab-native/libatomic.so.1
+ fi
+ # A full loader check reports any remaining incompatibility explicitly.
+ docker exec -e LD_LIBRARY_PATH=/opt/mkm-lab-native "$cid" ldd /usr/local/bin/mkm-lab-node | tee "$logs/node-native-dependencies.log"
+ if grep -F 'not found' "$logs/node-native-dependencies.log"; then
+  echo 'Node native dependencies incompatible with disposable image' >&2
+  return 1
+ fi
+ docker exec -e LD_LIBRARY_PATH=/opt/mkm-lab-native "$cid" /usr/local/bin/mkm-lab-node --version
+
  docker cp src "$cid:/opt/mkm-process-lab/src"
  docker cp tests/notifications/helpers "$cid:/opt/mkm-process-lab/helpers-tmp"
  docker exec "$cid" mkdir -p /opt/mkm-process-lab/tests/notifications
  docker exec "$cid" mv /opt/mkm-process-lab/helpers-tmp /opt/mkm-process-lab/tests/notifications/helpers
  docker cp node_modules "$cid:/opt/mkm-process-lab/node_modules"
- docker exec "$cid" sh -ec 'printf "%s\n" MKM_DISPOSABLE_PROCESS_LAB_V1 >/tmp/mkm-process-lab-marker; chmod 444 /tmp/mkm-process-lab-marker; chmod 1777 /tmp/mkm-process-lab; chmod -R a+rX /opt/mkm-process-lab; /usr/local/bin/mkm-lab-node --version'
+ docker exec "$cid" sh -ec 'printf "%s\n" MKM_DISPOSABLE_PROCESS_LAB_V1 >/tmp/mkm-process-lab-marker; chmod 444 /tmp/mkm-process-lab-marker; chmod 1777 /tmp/mkm-process-lab; chmod -R a+rX /opt/mkm-process-lab'
+ docker exec -e LD_LIBRARY_PATH=/opt/mkm-lab-native -u mkm_notify_publish "$cid" sh -ec 'cd /opt/mkm-process-lab; /usr/local/bin/mkm-lab-node -e "require(\"pg\")"'
  node tests/notifications/helpers/processLabSeed.js | sql mikrotik_manager
  start_mode(){
   local mode="$1" role="$2"
-  docker exec -d -u "$role" "$cid" sh -c 'exec /usr/local/bin/mkm-lab-node /opt/mkm-process-lab/tests/notifications/helpers/processLabWorker.js "$1" >>"/tmp/mkm-process-lab/$1.log" 2>&1' sh "$mode"
+  docker exec -d -e LD_LIBRARY_PATH=/opt/mkm-lab-native -u "$role" "$cid" sh -c 'exec /usr/local/bin/mkm-lab-node /opt/mkm-process-lab/tests/notifications/helpers/processLabWorker.js "$1" >>"/tmp/mkm-process-lab/$1.log" 2>&1' sh "$mode"
  }
  stop_mode(){
   local mode="$1" role="$2" sig="$3"

@@ -428,3 +428,20 @@ Revisão parcial dos contratos 049–056 e harness: ainda exige execução
 real; não houve validação local de migrations, ACL ou scripts.
 REVIEWED_MODES vazio; produção não autorizada. Não considerar
 regressão aprovada até obter marcadores e logs reais.
+
+## 12.6.10F — primeira regressão e correção do runtime nativo
+Homologação na VPS, commit a452703: notificações 245/245;
+API 939 aprovados, 8 skips condicionais, 0 falhas;
+PostgreSQL normal PASS (incluindo migrations 049–056);
+systemd estático e sondas transitórias PASS. PROCESS_LAB falhou
+127 antes de iniciar os workers: libatomic.so.1 ausente na imagem.
+Tempo total 3m03s, cinco de seis grupos aprovados.
+Correção: identificar libatomic.so.1 pelo ldd do Node do host,
+copiar somente se ausente para diretório privado do container,
+LD_LIBRARY_PATH exclusivamente nos processos Node. Verificar ldd,
+versão e carregamento de pg antes de semear/iniciar workers.
+Não substituir libc/loader, não instalar pacotes no host ou imagem,
+não abrir rede. Compatibilidade ABI ainda depende da imagem local.
+Reexecutar apenas PROCESS_LAB; resultados anteriores permanecem
+registrados para a revisão a452703. Correção ainda não executada.
+REVIEWED_MODES vazio, nenhuma ativação de produção.
