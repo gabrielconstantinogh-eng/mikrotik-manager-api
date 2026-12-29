@@ -412,3 +412,19 @@ preparados; faltam fixture positiva sob role, teste concorrente real,
 decisões de supressão duráveis, cobertura de observações e validação
 de todas migrations/contratos. Não declarar quatro frentes concluídas.
 REVIEWED_MODES vazio; sem produção ou execução na VPS.
+
+## 12.6.10F — preparação da regressão agrupada
+Roteiro consolidado acumula resultados independentes de notificações,
+API, PostgreSQL normal, laboratório de processos opt-in e systemd
+estático/transitório opt-in. Containers separados preservam o teste
+entre sessões anterior. Falha de uma frente não impede as outras;
+resultado final não fica verde se alguma falhar. Fixture positiva de
+materialização sob role digest, projeção autorizada, rejeição de
+equipamento estranho e cancelamento após revogação; timestamps
+sintéticos retrodatados exclusivamente em transação descartável.
+Não é teste de coleta contínua, nem concorrência real de sessões,
+nem prova de agregação correta de todos os campos do snapshot.
+Revisão parcial dos contratos 049–056 e harness: ainda exige execução
+real; não houve validação local de migrations, ACL ou scripts.
+REVIEWED_MODES vazio; produção não autorizada. Não considerar
+regressão aprovada até obter marcadores e logs reais.
