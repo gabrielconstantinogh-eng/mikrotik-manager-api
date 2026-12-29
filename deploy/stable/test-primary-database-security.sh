@@ -164,6 +164,46 @@ for pair in $roles; do
 done
 test "$(peer mkm_primary_renewal_verify mkm_primary_renewal_verify mikrotik_manager -Atq -c 'SET ROLE mkm_primary_cert_verifier; SELECT current_user')" = mkm_primary_cert_verifier
 echo MKM_PRIMARY_PEER_ISOLATION_OK
+echo '===== NOTIFICATION PEER ISOLATION ====='
+for file in worker-peer.hba.conf worker-peer.ident.conf; do
+ docker cp "deploy/notifications/$file" "$cid:/tmp/mkm-acl/$file"
+done
+docker exec "$cid" sh -ec '
+ while read -r map os role; do
+  [ "$map" = mkm_notification_peer ] || continue
+  useradd -M -s /usr/sbin/nologin "$os"
+ done < /tmp/mkm-acl/worker-peer.ident.conf
+ cat /tmp/mkm-acl/worker-peer.ident.conf >> "$PGDATA/pg_ident.conf"
+ { cat /tmp/mkm-acl/worker-peer.hba.conf; cat "$PGDATA/pg_hba.conf"; } > "$PGDATA/pg_hba.conf.new"
+ cat "$PGDATA/pg_hba.conf.new" > "$PGDATA/pg_hba.conf"
+ rm "$PGDATA/pg_hba.conf.new"
+'
+sql postgres -c 'SELECT pg_reload_conf()'
+test "$(sql postgres -Atq -c 'SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL')" = 0
+test "$(sql postgres -Atq -c 'SELECT count(*) FROM pg_ident_file_mappings WHERE error IS NOT NULL')" = 0
+notify_roles="$(docker exec "$cid" awk '$1=="mkm_notification_peer"{print $3}' /tmp/mkm-acl/worker-peer.ident.conf)"
+for role in $notify_roles; do sql postgres -c "ALTER ROLE $role LOGIN"; done
+for role in $notify_roles; do
+ test "$(peer "$role" "$role" mikrotik_manager -Atq -c 'SELECT current_user')" = "$role"
+ deny peer "$role" "$role" postgres -Atq -c 'SELECT current_user'
+ deny peer "$role" mkm_primary_owner mikrotik_manager -Atq -c 'SELECT current_user'
+ deny peer "$role" mkm_primary_transport mikrotik_manager -Atq -c 'SELECT current_user'
+ for other in $notify_roles; do
+  if [[ "$other" != "$role" ]]; then deny peer "$role" "$other" mikrotik_manager -Atq -c 'SELECT current_user'; fi
+ done
+ deny docker exec -e PGPASSWORD="$password" "$cid" psql -X -w -h 127.0.0.1 -U "$role" -d mikrotik_manager -Atq -c 'SELECT current_user'
+done
+echo MKM_NOTIFICATION_PEER_ISOLATION_OK
+echo '===== NOTIFICATION PERSISTENCE ACROSS SESSIONS ====='
+# Committed fixture in the same isolated database only, independent sessions.
+# Avoid docker restart --rm (which destroys the disposable DB).
+sql mikrotik_manager < tests/notifications/restartSeed.primary.postgres.sql
+test "$(peer mkm_notify_email mkm_notify_email mikrotik_manager -Atq -c "SELECT allowed FROM public.mkm_notify_rate_email('999999')")" = f
+test "$(peer mkm_notify_digest mkm_notify_digest mikrotik_manager -Atq -c "SELECT allowed FROM public.mkm_notify_rate_digest('999999')")" = f
+test "$(peer mkm_notify_telegram mkm_notify_telegram mikrotik_manager -Atq -c "SELECT allowed FROM public.mkm_notify_rate_telegram('999999')")" = t
+sql mikrotik_manager < tests/notifications/restartRecover.primary.postgres.sql
+echo MKM_NOTIFICATION_SESSION_RECOVERY_OK
+
 docker rm -f -v "$cid" >/dev/null
 cid=''
 echo MKM_STAGE_11_DATABASE_SECURITY_OK

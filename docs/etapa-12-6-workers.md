@@ -160,3 +160,21 @@ sem alterar journald global nesta fase. Sete testes unitários novos,
 não executados. Validar units via systemd-analyze verify na VPS
 descartável, além de testes reais de start/stop/restart e peer.
 Nenhum serviço instalado, nenhuma conta criada, sem deploy.
+
+## 12.6.9 — primeira rodada de regressão e recuperação
+Roteiro deploy/notifications/test-workers-regression.sh: checkout limpo,
+branch de trabalho, sem .env, root, postgres:16 já disponível, flock.
+Agrupa testes notifications, npm test, harness PostgreSQL 001–048,
+peer real para seis identidades somente dentro do container, negação
+entre roles, TCP e banco alheio. Fixture comprometida no banco
+descartável, nova sessão confirma inbox persistente, pausa email/digest
+compartilhada e reclaim Telegram com token anterior rejeitado.
+Simulação de lease expirado; não é morte real de worker nem restart
+real de PostgreSQL. Teste de unit por systemd-analyze verify em cópia
+temporária sem LoadCredential e com caminhos substituídos; não instala
+units nem verifica acesso real aos arquivos. Logs privados /tmp.
+Sem envio Telegram/Brevo, sem mudanças no host operacional.
+Rodada inicial não aprova 12.6.9 integralmente: ainda faltam contratos
+operacionais de scope, locks/grants, lifecycle, cobertura e restart real
+com processos ativos em ambiente isolado. REVIEWED_MODES vazio.
+Resultados dependem da execução pelo operador; não executados aqui.
