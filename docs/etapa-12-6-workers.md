@@ -342,3 +342,20 @@ com publicação concorrente e testar envio em voo; não há endpoint de
 gestão de escopo. Três testes JS de estrutura SQL e fixture PostgreSQL
 de revogação; não executados. Digest coverage e laboratório pendentes.
 REVIEWED_MODES vazio, sem deploy.
+
+## 12.6.10D/E — reinicialização real PostgreSQL (lote 6)
+Modo process lab usa PID 1 independente do postmaster no container
+network none --rm; entrypoint original inicializa PGDATA. pg_ctl fast
+stop/start como postgres exclusivamente dentro desse container.
+Pausa persistente dos canais, snapshot de filas, recibos, digest e
+buckets, transação não confirmada com pg_sleep, oito segundos de
+indisponibilidade, valida novo pg_postmaster_start_time, rollback e
+estado durável. Exige mesmos PIDs dos seis workers e novo ciclo bem
+sucedido de cada um após restart. Handler de erro de socket ocioso no
+pool do laboratório evita crash por evento não tratado. Logs sem erro
+bruto. É shutdown fast controlado, não crash/power loss; não reinicia
+container nem host. Não comprova entrega nova pós-restart (pausas
+persistentes intencionais); prova retomada dos ciclos e persistência.
+Não executado: compatibilidade Node/libc, migrations 049–054, ACL,
+cobertura Digest e demais cenários seguem pendentes. REVIEWED_MODES
+vazio. Sem deploy ou alteração em produção.

@@ -13,7 +13,22 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 password="$(openssl rand -hex 24)"
-cid="$(docker run --rm -d --network none --pull never -e POSTGRES_PASSWORD="$password" postgres:16)"
+if [[ "${MKM_NOTIFICATION_PROCESS_LAB:-0}" = 1 ]]; then
+ # Keep container PID 1 independent of postmaster; --rm would otherwise
+ # destroy the laboratory when PostgreSQL stops. Original image entrypoint
+ # still initializes PGDATA exactly as usual.
+ cid="$(docker run --rm -d --network none --pull never -e POSTGRES_PASSWORD="$password" --entrypoint /bin/bash postgres:16 -c '
+  set -e
+  /usr/local/bin/docker-entrypoint.sh postgres &
+  child=$!
+  trap "kill -TERM $child 2>/dev/null || true; exit 0" TERM INT
+  wait "$child" || exit $?
+  # A clean pg_ctl stop is expected during the restart exercise.
+  while :; do sleep 1; done
+ ')"
+else
+ cid="$(docker run --rm -d --network none --pull never -e POSTGRES_PASSWORD="$password" postgres:16)"
+fi
 ready=0
 for i in {1..60}; do
  if docker exec "$cid" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then ready=1; break; fi

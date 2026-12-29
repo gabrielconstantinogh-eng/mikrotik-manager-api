@@ -19,6 +19,9 @@ async function main(){
  const controller=new AbortController();
  process.once('SIGTERM',()=>controller.abort());process.once('SIGINT',()=>controller.abort());
  const log=record=>console.log(JSON.stringify(record));
+ // pg Pool emits an error for idle sockets terminated during restart.
+ // Do not log raw error details or let an unhandled event kill the process.
+ pool.on('error',()=>log({event:'pool_error',mode}));
  try{
   const result=await pool.query('SELECT current_user AS role,current_database() AS db,inet_server_addr() IS NULL AS local');
   if(result.rows[0]?.role!==ROLES[mode]||result.rows[0].db!=='mikrotik_manager'||result.rows[0].local!==true)throw Error('Wrong database identity');
@@ -33,7 +36,7 @@ async function main(){
   const scope=['publisher','telegram','email','digest'].includes(mode)?createEquipmentScope(mode):undefined;
   const worker=composeWorker({mode,enabled:'1',pool,scope,credentials:{vault,token:'fixture',botId:'12345',apiKey:'fixture',senderEmail:'sender@example.org'},
    telegramFactory:simulated.telegramFactory,brevoFactory:simulated.brevoFactory,
-   report:r=>log({event:'cycle',worker:r.worker,status:r.status,failures:r.failures})});
+   report:r=>log({event:'cycle',worker:r.worker,status:r.status,failures:r.failures,metrics:{processed:r.metrics?.processed,duplicates:r.metrics?.duplicates}})});
   fs.writeFileSync('/tmp/mkm-process-lab/'+mode+'.pid',String(process.pid),{mode:0o600});
   log({event:'ready',mode,pid:process.pid});
   const stopped=await worker.run({signal:controller.signal});

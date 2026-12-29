@@ -104,6 +104,62 @@ run_notification_process_lab(){
  # require actual deferral on both channels, not an exact wall-clock count.
  test "$(sql mikrotik_manager -Atq -c "SELECT count(DISTINCT channel) FROM public.notification_outbox WHERE status='queued' AND attempt_count=0 AND next_attempt_at>statement_timestamp()")" = 2
  echo MKM_NOTIFICATION_STORM_DEFERRED_OK
+ # Exercise a real postmaster stop/start after the load has settled.
+ # Freeze provider budgets so no new external acceptance is expected during
+ # outage; these pause values are committed durable state, not mock memory.
+ collect
+ if grep -Eq '"status":"cycle_error"|MKM_PROCESS_LAB_WORKER_FAILED' "$logs"/*.log; then echo 'Unexpected pre-restart worker error' >&2; return 1;fi
+ sql mikrotik_manager -c "SELECT public.mkm_notify_pause_email(300),public.mkm_notify_pause_telegram(300)"
+ local before_start before_state after_state mode_pid mode_lines
+ before_start="$(sql mikrotik_manager -Atq -c 'SELECT pg_postmaster_start_time()')"
+ # Snapshot stable durable identities/counters, not lease scheduling metadata.
+ durable_state(){
+  sql mikrotik_manager -Atq -c "SELECT jsonb_build_object(
+   'outbox',(SELECT count(*) FROM public.notification_outbox),
+   'delivered',(SELECT count(*) FROM public.notification_outbox WHERE status='delivered'),
+   'receipts',(SELECT count(*) FROM public.telegram_update_receipts),
+   'digests',(SELECT count(*) FROM public.notification_digest_runs),
+   'buckets',(SELECT jsonb_agg(to_jsonb(b) ORDER BY bucket_key) FROM public.notification_rate_buckets b),
+   'pauses',(SELECT jsonb_agg(to_jsonb(p) ORDER BY channel) FROM public.notification_provider_pause p))"
+ }
+ before_state="$(durable_state)"
+ declare -A restart_pids restart_lines
+ for mode in publisher telegram telegram-poll email digest maintenance; do
+  restart_pids[$mode]="$(docker exec "$cid" cat "/tmp/mkm-process-lab/$mode.pid")"
+ done
+ # Start a real uncommitted transaction and wait for its sleep statement.
+ # The fixture must disappear on fast shutdown; no provider calls involved.
+ docker exec -d -e PGAPPNAME=mkm-lab-uncommitted "$cid" psql -X -U postgres -d mikrotik_manager -v ON_ERROR_STOP=1 -c "BEGIN; INSERT INTO public.users(username,password_hash) VALUES('mkm-restart-uncommitted','fixture'); SELECT pg_sleep(120); COMMIT;"
+ wait_sql "SELECT count(*) FROM pg_stat_activity WHERE application_name='mkm-lab-uncommitted' AND wait_event='PgSleep'" 1 15
+ docker exec -u postgres "$cid" sh -ec 'pg_ctl -D "$PGDATA" -m fast -w -t 30 stop'
+ if docker exec "$cid" pg_isready -h /var/run/postgresql -U postgres >/dev/null 2>&1; then echo 'PostgreSQL still accepting connections' >&2; return 1;fi
+ sleep 8
+ for mode in publisher telegram telegram-poll email digest maintenance; do
+  test "$(docker exec "$cid" cat "/tmp/mkm-process-lab/$mode.pid")" = "${restart_pids[$mode]}"
+  ready_mode "$mode"
+ done
+ docker exec "$cid" grep -Fq '"status":"cycle_error"' /tmp/mkm-process-lab/publisher.log
+ docker exec -u postgres "$cid" sh -ec 'pg_ctl -D "$PGDATA" -l "$PGDATA/mkm-process-restart.log" -w -t 30 start'
+ test "$(sql mikrotik_manager -Atq -c 'SELECT pg_postmaster_start_time()')" != "$before_start"
+ test "$(sql mikrotik_manager -Atq -c "SELECT count(*) FROM public.users WHERE username='mkm-restart-uncommitted'")" = 0
+ after_state="$(durable_state)"
+ test "$after_state" = "$before_state"
+ # Require a fresh successful cycle from each original process after restart.
+ # Maintenance can sleep for 60 seconds; allow a full cycle plus backoff.
+ for mode in publisher telegram telegram-poll email digest maintenance; do
+  restart_lines[$mode]="$(docker exec "$cid" sh -c 'wc -l < "/tmp/mkm-process-lab/$1.log"' sh "$mode")"
+ done
+ for mode in publisher telegram telegram-poll email digest maintenance; do
+  ok=0
+  for i in {1..90}; do
+   if docker exec "$cid" sh -ec 'tail -n "+$2" "/tmp/mkm-process-lab/$1.log" | grep -Eq '"status":"(idle|polled|completed|scope_unavailable|pending|queued|delivered|unavailable)"'' sh "$mode" "$((restart_lines[$mode]+1))"; then ok=1;break;fi
+   sleep 1
+  done
+  if [[ "$ok" != 1 ]]; then collect; echo "No successful post-restart cycle: $mode" >&2;return 1;fi
+  test "$(docker exec "$cid" cat "/tmp/mkm-process-lab/$mode.pid")" = "${restart_pids[$mode]}"
+  ready_mode "$mode"
+ done
+ echo MKM_NOTIFICATION_POSTGRES_RESTART_OK
  # Sample processes, not a benchmark or a claim about production systemd.
  docker exec "$cid" ps -eo pid,user,pcpu,rss,args >"$logs/process-sample.txt"
  for pair in publisher:publish telegram:telegram telegram-poll:poll email:email digest:digest maintenance:maintenance; do
@@ -117,6 +173,15 @@ run_notification_process_lab(){
  collect
  test "$ok" = 1
  # Do not accept a false green on a supervisor silently retrying errors.
- if grep -Eq '"status":"cycle_error"|MKM_PROCESS_LAB_WORKER_FAILED' "$logs"/*.log; then echo 'Unexpected worker error' >&2; return 1;fi
+ if grep -Fq 'MKM_PROCESS_LAB_WORKER_FAILED' "$logs"/*.log; then echo 'Unexpected worker exit' >&2; return 1;fi
+ # Outage errors are expected. Reject new cycle errors after each mode
+ # has demonstrated recovery (the preceding recovery assertions are mandatory).
+ for mode in publisher telegram telegram-poll email digest maintenance; do
+  if tail -n "+$((restart_lines[$mode]+1))" "$logs/$mode.log" | grep -Fq '"status":"cycle_error"'; then
+   # A retry immediately after start is legitimate; the final successful
+   # cycle must occur after the last cycle error.
+   node -e 'const fs=require("node:fs");const rows=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse).filter(r=>r.event==="cycle"&&!["started","stopped"].includes(r.status));if(!rows.length||["cycle_error","backoff"].includes(rows.at(-1).status))process.exit(1)' "$logs/$mode.log"
+  fi
+ done
  echo MKM_NOTIFICATION_PROCESS_SMOKE_OK
 }
