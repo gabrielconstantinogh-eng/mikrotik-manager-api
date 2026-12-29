@@ -152,7 +152,7 @@ run_notification_process_lab(){
  for mode in publisher telegram telegram-poll email digest maintenance; do
   ok=0
   for i in {1..90}; do
-   if docker exec "$cid" sh -ec 'tail -n "+$2" "/tmp/mkm-process-lab/$1.log" | grep -Eq '"status":"(idle|polled|completed|scope_unavailable|pending|queued|delivered|unavailable)"'' sh "$mode" "$((restart_lines[$mode]+1))"; then ok=1;break;fi
+   if docker exec "$cid" sh -ec 'tail -n "+$2" "/tmp/mkm-process-lab/$1.log" | grep -Eq "$3"' sh "$mode" "$((restart_lines[$mode]+1))" '"status":"(idle|polled|completed|scope_unavailable|pending|queued|delivered|unavailable)"'; then ok=1;break;fi
    sleep 1
   done
   if [[ "$ok" != 1 ]]; then collect; echo "No successful post-restart cycle: $mode" >&2;return 1;fi

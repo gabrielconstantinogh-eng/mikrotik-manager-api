@@ -30,5 +30,8 @@ for unit in deploy/notifications/*.service; do
      -e '/^LoadCredential=/d' "$unit" >"$logs/units/${unit##*/}"
 done
 run SYSTEMD systemd-analyze verify "$logs"/units/*.service
+if [[ "${MKM_NOTIFICATION_SYSTEMD_PROBE:-0}" = 1 ]]; then
+ run SYSTEMD_RUNTIME bash deploy/notifications/test-systemd-runtime.sh
+fi
 test -z "$(git status --porcelain)"
 echo MKM_STAGE12_6_REGRESSION_OK

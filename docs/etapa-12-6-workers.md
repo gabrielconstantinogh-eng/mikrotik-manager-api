@@ -359,3 +359,21 @@ persistentes intencionais); prova retomada dos ciclos e persistência.
 Não executado: compatibilidade Node/libc, migrations 049–054, ACL,
 cobertura Digest e demais cenários seguem pendentes. REVIEWED_MODES
 vazio. Sem deploy ou alteração em produção.
+
+## 12.6.10D/E — sondas operacionais systemd (lote 7)
+Roteiro opt-in MKM_NOTIFICATION_SYSTEMD_PROBE=1 na regressão.
+Cria seis units transitórias de nomes aleatórios com DynamicUser,
+PrivateNetwork e somente AF_UNIX; executa sonda JS sintética,
+não o worker operacional. Copia subset de hardening, limites,
+UnsetEnvironment e política restart das units reais. Credenciais
+sintéticas via LoadCredential; verifica uid não root, CapEff zero,
+NoNewPrivs, ausência de variáveis sensíveis, leitura das credenciais,
+SIGTERM, recursos do cgroup e exit 78 sem restart. Limpa units e
+arquivos temporários, preserva logs. Não instala contas ou units
+persistentes, não toca PostgreSQL, não cria marker de produção.
+Corrige quoting da busca de ciclos pós-restart no harness Docker.
+Sonda não prova execução das units reais com peer/credenciais reais,
+nem restart após falha transitória, nem entrega integrada systemd.
+Não executado, requer PID 1 systemd e suporte aos namespaces/cgroups.
+REVIEWED_MODES vazio. Cobertura Digest, concorrência, regressão e
+validação operacional integral ainda pendentes.
