@@ -38,7 +38,7 @@ function composeWorker({mode,enabled='0',pool,credentials={},scope,report,wait,
   rateLimiter:createDeliveryRateLimiter({db:pool,mode})});
  let runOnce,idleMs=2000,activeMs=250;
  if(mode==='publisher'){
-  runOnce=createTransitionPublisher({pool,scope}).runOnce;
+  runOnce=createTransitionPublisher({pool,scope,contracts:createWorkerContracts('publisher')}).runOnce;
  }else if(mode==='maintenance'){
   idleMs=60000;activeMs=60000;
   runOnce=createNotificationMaintenance({pool,enabled:true}).runOnce;
@@ -69,8 +69,8 @@ function composeWorker({mode,enabled='0',pool,credentials={},scope,report,wait,
   if(mode==='email'){
    runOnce=worker('email',outbox,createEmailDeliveryAdapter({db:pool,vault:credentials.vault,brevo,authorizeEquipment:scope.authorizeEquipment})).runOnce;
   }else{
-   const scheduler=createDigestScheduler({pool,enabled:true});
-   const materializer=digest.createDigestMaterializer({pool,enabled:true,resolveScope:scope.resolveScope});
+   const scheduler=createDigestScheduler({pool,enabled:true,restricted:true});
+   const materializer=digest.createDigestMaterializer({pool,enabled:true,resolveScope:scope.resolveScope,contracts:createWorkerContracts('digest')});
    const delivery=worker('email',digest,createDigestDeliveryAdapter({db:pool,vault:credentials.vault,brevo,resolveScope:scope.resolveScope}));
    runOnce=async({signal})=>{
     const scheduled=await scheduler.runOnce();

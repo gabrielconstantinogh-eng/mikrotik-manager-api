@@ -22,7 +22,7 @@ async function enqueueEligibleNotification(client,{
  eventId,eventAction,channel,recipientRef,
  recipientVerified=false,alertsEnabled=false,
  pathVerified=false,routeScopeVerified=false,
- silencedUntil=null,nowMs=Date.now(),cooldownMs=DEFAULT_COOLDOWN_MS
+ silencedUntil=null,nowMs=Date.now(),cooldownMs=DEFAULT_COOLDOWN_MS,contracts=null
 }={}){
  const intent=buildNotificationIntent({eventId,eventAction,channel,recipientRef});
  validClock(nowMs);
@@ -36,7 +36,7 @@ async function enqueueEligibleNotification(client,{
  await client.query('SAVEPOINT mkm_notification_transaction_required');
  await client.query('RELEASE SAVEPOINT mkm_notification_transaction_required');
 
- const events=await client.query(`
+ const events=contracts?await contracts.lockEvent(client,intent.eventId):await client.query(`
   SELECT e.id::text,e.equipment_id::text,e.event_type,e.severity,
          e.started_at,e.resolved_at,s.status AS management_status,
          s.last_check_at
@@ -95,7 +95,7 @@ async function enqueueEligibleNotification(client,{
  if(!decision.enqueue)return {status:'suppressed',reason:decision.reason};
 
  const expiresAt=new Date(nowMs+24*60*60*1000).toISOString();
- const id=await insertIntent(client,{...intent,expiresAt});
+ const id=await (contracts?contracts.insertIntent:insertIntent)(client,{...intent,expiresAt});
  return id?{status:'enqueued',id}:{status:'duplicate'};
 }
 module.exports={enqueueEligibleNotification};

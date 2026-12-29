@@ -6,7 +6,7 @@ const MAX_RECIPIENTS=100;
 // Process one immutable transition in a separate transaction from monitoring.
 // Existing policy rechecks current state; an opening already resolved is
 // suppressed, never fabricated as current. No external network calls.
-function createTransitionPublisher({pool,scope,telegramPublish=enqueueForVerifiedRecipient,emailFactory=createEmailEventPublisher}={}){
+function createTransitionPublisher({pool,scope,telegramPublish=enqueueForVerifiedRecipient,emailFactory=createEmailEventPublisher,contracts=null}={}){
  if(!pool||typeof pool.connect!=='function'||typeof scope?.listRecipients!=='function'||
  typeof scope?.authorizeEquipment!=='function')throw Error('Publisher scope required');
  const authorize=scope.authorizeEquipment;
@@ -19,7 +19,7 @@ function createTransitionPublisher({pool,scope,telegramPublish=enqueueForVerifie
    // Transaction lock releases on rollback or connection loss.
    const lock=await c.query("SELECT pg_try_advisory_xact_lock(hashtextextended('mkm:notification:publisher:v1',0)) AS locked");
    if(lock.rows[0]?.locked!==true){await c.query('COMMIT');committed=true;return {status:'busy'};}
-   const selected=await c.query(`
+   const selected=contracts?await c.query('SELECT * FROM public.mkm_notify_next_transition()'):await c.query(`
     SELECT id::text,event_id::text,equipment_id::text,interface_id::text,event_action,event_type,
      path_verified,route_scope_verified,captured_at,
      (effective_at<statement_timestamp()-interval '5 minutes') AS stale,
@@ -41,7 +41,7 @@ function createTransitionPublisher({pool,scope,telegramPublish=enqueueForVerifie
     const unique=new Set();
     const evidence={pathVerified:t.path_verified===true,routeScopeVerified:t.route_scope_verified===true,
      redundancyVerified:false,historyComplete:false};
-    const email=emailFactory({authorizeEquipment:authorize,readEvidence:async()=>evidence});
+    const email=emailFactory({authorizeEquipment:authorize,readEvidence:async()=>evidence,contracts});
     for(const recipient of recipients){
      if(signal?.aborted)throw Error('Publisher stopped');
      const recipientId=id(recipient.id,'recipientId');
@@ -52,15 +52,15 @@ function createTransitionPublisher({pool,scope,telegramPublish=enqueueForVerifie
       await email(c,{eventId:t.event_id,eventAction:t.event_action,recipientId});
      }else{
       await telegramPublish(c,{eventId:t.event_id,eventAction:t.event_action,channel:'telegram',
-       recipientRef:recipientId,pathVerified:evidence.pathVerified,routeScopeVerified:evidence.routeScopeVerified});
+       recipientRef:recipientId,contracts,pathVerified:evidence.pathVerified,routeScopeVerified:evidence.routeScopeVerified});
      }
     }
    }
-   const updated=await c.query(`
+   const updated=contracts?await c.query('SELECT public.mkm_notify_finish_transition($1::bigint,$2) AS done',[t.id,status]):await c.query(`
     UPDATE public.notification_transition_inbox SET status=$2,processed_at=statement_timestamp()
     WHERE id=$1::bigint AND status='pending'
    `,[t.id,status]);
-   if(updated.rowCount!==1)throw Error('Transition processing conflict');
+   if(contracts?updated.rows[0]?.done!==true:updated.rowCount!==1)throw Error('Transition processing conflict');
    await c.query('COMMIT');committed=true;
    return {status:status==='expired'?'expired':'completed'};
   }finally{

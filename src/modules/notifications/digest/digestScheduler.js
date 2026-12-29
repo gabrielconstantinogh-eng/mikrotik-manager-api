@@ -5,10 +5,11 @@ const MAX_CATCHUP_MS=48*3600000;
 // Explicitly enabled, no timers, no network, no application registration.
 // Each transaction handles exactly one due boundary and advances its cursor
 // atomically. A second process skips the locked recipient or sees new cursor.
-function createDigestScheduler({pool,enabled=false}={}){
+function createDigestScheduler({pool,enabled=false,restricted=false}={}){
  if(enabled!==true)return Object.freeze({runOnce:async()=>({status:'disabled'})});
  if(!pool||typeof pool.query!=='function'||typeof pool.connect!=='function')throw Error('Database pool required');
  async function scheduleOne(recipientId){
+  if(restricted)return (await pool.query('SELECT public.mkm_notify_schedule_due($1::bigint) AS status',[recipientId])).rows[0]?.status;
   return transaction(pool,async c=>{
    if(!await lockRecipient(c,{recipientId,skipLocked:true}))return 'unavailable';
    const p=await readLockedPreferences(c,recipientId);

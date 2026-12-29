@@ -9,7 +9,7 @@ const {MAX_CATCHUP_MS}=require('./digestScheduler');
 const ERRORS=new Set(['PROVIDER_REJECTED','CHANNEL_UNAVAILABLE','RATE_LIMITED','UNKNOWN_OUTCOME','TRANSPORT_TIMEOUT','INTERNAL_DELIVERY_ERROR']);
 // Materialization freezes a bounded structured snapshot, never HTML or PII.
 // The trusted scope resolver must explicitly attest complete authorized scope.
-function createDigestMaterializer({pool,resolveScope,enabled=false}={}){
+function createDigestMaterializer({pool,resolveScope,enabled=false,contracts=null}={}){
  if(enabled!==true)return Object.freeze({runOnce:async()=>({status:'disabled'})});
  if(!pool||typeof pool.query!=='function'||typeof pool.connect!=='function'||typeof resolveScope!=='function')
   throw Error('Digest materializer dependencies required');
@@ -24,8 +24,8 @@ function createDigestMaterializer({pool,resolveScope,enabled=false}={}){
   const candidate=candidates.rows[0];if(!candidate)return {status:'idle'};
   return transaction(pool,async c=>{
    const recipientId=id(candidate.recipient_id,'recipientId'),runId=id(candidate.id,'runId');
-   if(!await lockRecipient(c,{recipientId,skipLocked:true}))return {status:'unavailable'};
-   const p=await readLockedPreferences(c,recipientId);
+   if(!await (contracts?contracts.lockRecipient:lockRecipient)(c,{recipientId,skipLocked:true}))return {status:'unavailable'};
+   const p=await (contracts?contracts.lockPreferences:readLockedPreferences)(c,recipientId);
    if(!p?.digest_enabled)return {status:'unavailable'};
    const rows=await c.query(`
     SELECT id::text,window_start,window_end,send_empty,statement_timestamp() AS now_at

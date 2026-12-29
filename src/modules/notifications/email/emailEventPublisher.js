@@ -9,7 +9,7 @@ const POINT=new Set(['wan_failover','wan_failback','wan_connectivity_restored'])
 // Trusted backend only, inside the transaction that persists the event.
 // authorizeEquipment and readEvidence must be server-side, never HTTP flags.
 // No production caller is registered; scope and evidence wiring is 12.6.
-function createEmailEventPublisher({authorizeEquipment,readEvidence}={}){
+function createEmailEventPublisher({authorizeEquipment,readEvidence,contracts=null}={}){
  if(typeof authorizeEquipment!=='function'||typeof readEvidence!=='function')
   throw Error('Trusted email publisher dependencies required');
  return async function publish(c,{eventId,eventAction,recipientId}={}){
@@ -17,10 +17,10 @@ function createEmailEventPublisher({authorizeEquipment,readEvidence}={}){
   if(!['opened','resolved','occurred'].includes(eventAction))throw Error('Invalid transition');
   await c.query('SAVEPOINT mkm_email_publish_tx');
   await c.query('RELEASE SAVEPOINT mkm_email_publish_tx');
-  if(!await lockRecipient(c,{recipientId}))return {status:'suppressed',reason:'not_authorized'};
-  const p=await readLockedPreferences(c,recipientId);
+  if(!await (contracts?contracts.lockRecipient(c,{recipientId}):lockRecipient(c,{recipientId})))return {status:'suppressed',reason:'not_authorized'};
+  const p=await (contracts?contracts.lockPreferences:readLockedPreferences)(c,recipientId);
   if(!p||(!p.urgent_enabled&&!p.digest_enabled))return {status:'suppressed',reason:'preferences_disabled'};
-  const result=await c.query(`
+  const result=contracts?await contracts.lockEvent(c,eventId):await c.query(`
    SELECT e.id::text,e.equipment_id::text,e.interface_id::text,e.event_type,e.severity,
     e.started_at,e.resolved_at,s.status AS management_status,s.last_check_at,
     statement_timestamp() AS now_at
@@ -79,14 +79,16 @@ function createEmailEventPublisher({authorizeEquipment,readEvidence}={}){
     lastAlertAt:marker.rows[0]?.last_enqueued_at??null}).trigger;
   }
   const decision=decideEmailNotification({...input,recurrenceTriggered});
-  if(p.digest_enabled){
+  if(p.digest_enabled&&contracts){
+   await contracts.recordDigest(c,{eventId,eventAction,recipientId});
+  }else if(p.digest_enabled){
    await c.query(`
     INSERT INTO public.notification_email_digest_events(recipient_id,event_id) VALUES($1::bigint,$2::bigint)
     ON CONFLICT DO NOTHING
    `,[recipientId,eventId]);
   }
   if(decision.route!=='immediate')return {status:decision.route==='digest'?'digest_recorded':'suppressed',reason:decision.reason};
-  const job=await insertIntent(c,{eventId,eventAction,channel:'email',recipientRef:recipientId,
+  const job=await (contracts?contracts.insertIntent:insertIntent)(c,{eventId,eventAction,channel:'email',recipientRef:recipientId,
    expiresAt:new Date(now+86400000).toISOString()});
   if(!job)return {status:'duplicate'};
   if(recurrenceTriggered){

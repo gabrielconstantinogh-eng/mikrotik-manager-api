@@ -24,16 +24,16 @@ async function authorizedRecipient(client,{recipientRef,channel}={}){
 async function enqueueForVerifiedRecipient(client,args={}){
  const {eventId,eventAction,channel,recipientRef,
   pathVerified=false,routeScopeVerified=false,
-  silencedUntil=null,nowMs=Date.now(),cooldownMs}=args;
+  silencedUntil=null,nowMs=Date.now(),cooldownMs,contracts=null}=args;
  if(!client||typeof client.query!=='function')throw Error('Database required');
  await client.query('SAVEPOINT mkm_recipient_delivery_transaction_required');
  await client.query('RELEASE SAVEPOINT mkm_recipient_delivery_transaction_required');
- if(!await authorizedRecipient(client,{recipientRef,channel}))
+ if(!await (contracts?contracts.lockRecipient(client,{recipientId:recipientRef,channel}):authorizedRecipient(client,{recipientRef,channel})))
   return {status:'suppressed',reason:'recipient_not_verified_or_disabled'};
  return enqueueEligibleNotification(client,{
   eventId,eventAction,channel,recipientRef,
   recipientVerified:true,alertsEnabled:true,
-  pathVerified,routeScopeVerified,silencedUntil,nowMs,cooldownMs
+  pathVerified,routeScopeVerified,silencedUntil,nowMs,cooldownMs,contracts
  });
 }
 module.exports={authorizedRecipient,enqueueForVerifiedRecipient};

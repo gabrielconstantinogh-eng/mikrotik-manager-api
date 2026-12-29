@@ -272,3 +272,12 @@ de outro equipamento e ACL; não é teste completo de purge gerenciado.
 Precisa fixture real de enqueue/archive/purge, rollback sob API,
 concorrência e snapshots mistos antes de aprovação.
 REVIEWED_MODES vazio. Nenhum comando em produção, testes não executados.
+
+## 12.6.10D/E — integração de contratos (lote 1)
+Migration 052 e grants estreitos: seleção/ACK da inbox, lock de prefs,
+ledger e cursor de digest. Publisher composto passa contratos aos
+serviços existentes; agendador usa operação atômica no banco.
+Materializer usa locks restritos mas cobertura permanece false;
+não conceder escrita de snapshot nem leitura de ledger até contrato
+de cobertura. Funções e grants ainda precisam testes reais positivos.
+Não afirmar laboratório completo nem restart real. REVIEWED_MODES vazio.

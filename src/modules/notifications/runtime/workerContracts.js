@@ -31,6 +31,13 @@ function createWorkerContracts(mode){
   const result=await c.query('SELECT public.mkm_notify_poll_confirm($1::bigint,$2) AS verified',[id(recipientId,'recipientId'),digest.toString('hex')]);
   return result.rows[0]?.verified===true?{status:'verified',recipientId}:{status:'not_verifiable'};
  }
- return Object.freeze({lockRecipient,lockEvent,insertIntent,lockPendingTelegram,confirmTelegram});
+ async function lockPreferences(c,recipientId){
+  return (await c.query('SELECT * FROM public.mkm_notify_lock_preferences($1::bigint)',[id(recipientId,'recipientId')])).rows[0]??null;
+ }
+ async function recordDigest(c,{eventId,eventAction,recipientId}){
+  if(mode!=='publisher')throw Error('Invalid ledger mode');
+  return (await c.query('SELECT public.mkm_notify_record_digest_event($1::bigint,$2,$3::bigint) AS recorded',[id(eventId,'eventId'),eventAction,id(recipientId,'recipientId')])).rows[0]?.recorded===true;
+ }
+ return Object.freeze({lockRecipient,lockEvent,insertIntent,lockPendingTelegram,confirmTelegram,lockPreferences,recordDigest});
 }
 module.exports={createWorkerContracts};
