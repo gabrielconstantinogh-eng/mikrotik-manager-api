@@ -294,3 +294,20 @@ eventos anteriores ao início da janela e retenção dos novos registros.
 Sem grants da consulta para workers até revisão do contrato. Teste SQL
 negativo preparado; não executado. Não há orquestrador multiprocesso
 neste lote. Nenhum envio real, nenhuma mudança na VPS. REVIEWED_MODES vazio.
+
+## 12.6.10D/E — orquestrador multiprocesso (lote 3)
+Harness opt-in MKM_NOTIFICATION_PROCESS_LAB=1, no mesmo container
+descartável network none/peer já preparado pelo harness de ACL.
+Copia Node e dependências existentes (compatibilidade libc a confirmar),
+seis processos sob identidades Linux distintas, socket interno e
+simuladores de transporte. Fixture sintética, alerta equipamento
+indisponível, dois ACKs, agenda digest pendente, receipt Telegram,
+SIGKILL/restart do poller e SIGTERM de todos. Amostra ps e contadores
+CPU/RSS na saída, logs privados. Container removido pelo trap existente.
+Não usa entrypoint de produção nem instala services, não exige tokens.
+Não é homologação completa: digest permanece pendente por cobertura,
+sem teste de envio do digest, sem restart PostgreSQL, sem carga 100,
+sem kill durante envio, sem confirmação Telegram válida. Smoke script
+ainda não executado, pode falhar por dependências/ACL/migrations.
+O modo normal do harness preserva teste anterior entre sessões.
+REVIEWED_MODES vazio. Próxima rodada: validar conjunto e ampliar casos.

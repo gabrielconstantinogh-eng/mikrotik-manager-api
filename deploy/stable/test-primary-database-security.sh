@@ -216,6 +216,16 @@ for role in $notify_roles; do
  deny docker exec -e PGPASSWORD="$password" "$cid" psql -X -w -h 127.0.0.1 -U "$role" -d mikrotik_manager -Atq -c 'SELECT current_user'
 done
 echo MKM_NOTIFICATION_PEER_ISOLATION_OK
+if [[ "${MKM_NOTIFICATION_PROCESS_LAB:-0}" = 1 ]]; then
+ source deploy/notifications/run-process-lab.inc.sh
+ run_notification_process_lab
+ # Seed intentionally committed rows. Do not run the older empty-DB
+ # session fixture in this same container; default harness still does it.
+ docker rm -f -v "$cid" >/dev/null
+ cid=''
+ echo MKM_NOTIFICATION_PROCESS_LAB_OK
+ exit 0
+fi
 echo '===== NOTIFICATION PERSISTENCE ACROSS SESSIONS ====='
 # Committed fixture in the same isolated database only, independent sessions.
 # Avoid docker restart --rm (which destroys the disposable DB).
