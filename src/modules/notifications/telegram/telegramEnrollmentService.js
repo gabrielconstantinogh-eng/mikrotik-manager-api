@@ -7,11 +7,17 @@ const {challengeDigest}=require('../recipientProofService');
 // Only for trusted internal callers with an authenticated local user ID.
 // No public endpoint; never return the challenge to an API/IPC caller.
 // A failed send leaves the pending proof intact until its expiry.
-function createTelegramEnrollmentService({pool,vault,telegram}={}){
+function createTelegramEnrollmentService({pool,vault,telegram,rateLimiter=null}={}){
  if(!pool||typeof pool.connect!=='function'||!vault||
     typeof vault.seal!=='function'||typeof vault.open!=='function'||
     !telegram||typeof telegram.sendMessage!=='function')
   throw Error('Telegram enrollment dependencies required');
+ if(rateLimiter!==null&&(typeof rateLimiter.challenge!=='function'||typeof rateLimiter.confirm!=='function'))throw Error('Invalid enrollment limiter');
+ async function budget(actorUserId,destination){
+  if(rateLimiter===null)return null;
+  const b=await rateLimiter.challenge({channel:'telegram',actorUserId,destination});
+  return b.allowed===true?null:{status:'rate_limited',retryAfterSeconds:b.retryAfterSeconds};
+ }
  async function transaction(work){
   const client=await pool.connect();
   let destroy=false;
@@ -46,6 +52,7 @@ function createTelegramEnrollmentService({pool,vault,telegram}={}){
   id(actorUserId,'actorUserId');
   normalizeDestination('telegram',chatId);
   if(!/^[1-9][0-9]*$/.test(chatId))throw Error('Private chat required');
+  const denied=await budget(actorUserId,chatId);if(denied)return denied;
   const prepared=await transaction(async client=>{
    const result=await prepareRecipientEnrollment(client,{
     userId:actorUserId,channel:'telegram',destination:chatId,vault
@@ -99,6 +106,7 @@ function createTelegramEnrollmentService({pool,vault,telegram}={}){
    `,[actorUserId,recipientId]);
    return {status:'pending',recipientId,chatId,challenge};
   });
+  if(prepared.status==='pending'){const denied=await budget(actorUserId,prepared.chatId);if(denied)return denied;}
   return deliver(prepared,signal);
  }
  return Object.freeze({enroll,renew});

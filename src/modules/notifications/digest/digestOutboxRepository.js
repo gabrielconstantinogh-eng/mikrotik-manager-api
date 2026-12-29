@@ -125,4 +125,22 @@ async function sweep(db){
  `);
  return result.rowCount;
 }
-module.exports={createDigestMaterializer,claimNext,acknowledge,reject,sweep};
+
+// Local budget denial occurs before provider I/O. Undo only the current
+// claim's attempt increment, fenced by the live token. No retry refund
+// for network requests or ambiguous outcomes.
+async function deferLocal(db,{id:jobId,token,retryAfterSeconds}={}){
+ leaseGuard({id:jobId,token});
+ if(!Number.isSafeInteger(retryAfterSeconds)||retryAfterSeconds<1||retryAfterSeconds>2147483647)throw Error('Invalid local delay');
+ const result=await db.query(`
+  UPDATE public.notification_digest_runs SET status=CASE WHEN window_end+interval '48 hours'<=statement_timestamp() THEN 'expired' ELSE 'queued' END,
+   attempt_count=attempt_count-1,lease_token=NULL,lease_until=NULL,
+   next_attempt_at=LEAST(window_end+interval '48 hours',statement_timestamp()+make_interval(secs=>$3::double precision)),
+   updated_at=statement_timestamp()
+  WHERE id=$1::bigint AND status='leased' AND lease_token=$2::uuid
+   AND lease_until>statement_timestamp() AND attempt_count>0
+  RETURNING status
+ `,[jobId,token,retryAfterSeconds]);
+ return result.rows[0]??null;
+}
+module.exports={deferLocal,createDigestMaterializer,claimNext,acknowledge,reject,sweep};

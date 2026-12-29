@@ -76,3 +76,28 @@ contratos de lock e RLS, política de perda de cobertura do digest e
 recuperações antes de habilitar. Limite 100 provisório, falha fechada
 sem truncar; fila pode bloquear em falhas persistentes, tratamento em
 12.6.7. Nove testes novos preparados, não executados. Sem deploy.
+
+## 12.6.6 — rate limit persistente (lote inicial)
+Migration 047: buckets fixos UTC, serializados por lock da linha do canal,
+reserva atômica de todos os limites ou nenhum. Email 20/min e 200/dia;
+Telegram 60/min e 3000/dia; urgentes por destinatário email 10/h,
+Telegram 30/h; digest adicional 5/min, 50/dia e 2/dia por destinatário.
+Desafios 3/h por conta, 3/h por HMAC do destino, 20/h global por canal;
+confirmação email 20/10min por conta além dos 5 erros por desafio.
+Valores internos provisórios, não limites oficiais dos provedores.
+Janelas fixas permitem rajada na virada; digest tem teto próprio mas
+não reserva matematicamente capacidade urgente contra desafios/outros
+envios. Quotas contam reservas, inclusive falhas/abortos; não reembolsar
+tentativa externa ambígua. Denial local desfaz incremento do claim
+com lease válido e adia job, sem chamar provedor. 429 do worker grava
+pausa compartilhada monotônica por canal (email/digest compartilham).
+Não limita chamadas getMe/getUpdates, nem coordena outras instalações.
+Funções SECURITY DEFINER com search_path fixo, wrappers específicos
+por canal, sem grants diretos de buckets. Roles continuam NOLOGIN.
+Enrollment limiter disponível por injeção opcional para preservar
+laboratórios; HTTP futuro deve obrigar uso e autenticação. Renovação
+atualmente reserva após gravar prova, portanto uma recusa pode deixar
+prova não enviada até expirar; corrigir antes de endpoint. Confirmação
+Telegram continua limitada por prova/recibos, falta orçamento por chat
+e pausa 429 no enrollment. Retenção dos buckets na 12.6.7.
+Três testes unitários e rehearsal SQL novos, não executados. Sem deploy.

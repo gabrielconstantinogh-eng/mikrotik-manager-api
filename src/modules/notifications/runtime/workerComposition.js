@@ -1,4 +1,5 @@
 'use strict';
+const {createDeliveryRateLimiter}=require('./rateLimiter');
 const {runtimePlan}=require('./runtimePlan');
 const {createWorkerSupervisor}=require('./workerSupervisor');
 const {createNotificationWorker}=require('../notificationDeliveryWorker');
@@ -16,7 +17,8 @@ function bindRepository(pool,repository){
  return Object.freeze({
   claimNext:args=>repository.claimNext(pool,args),
   acknowledge:args=>repository.acknowledge(pool,args),
-  reject:args=>repository.reject(pool,args)
+  reject:args=>repository.reject(pool,args),
+  deferLocal:args=>repository.deferLocal(pool,args)
  });
 }
 // Composition is explicit, with trusted dependencies. No import side effects.
@@ -27,7 +29,8 @@ function composeWorker({mode,enabled='0',pool,credentials={},scope,report,wait,
  if(!plan.enabled)return createWorkerSupervisor({name:mode,runOnce:async()=>({status:'disabled'})});
  if(!pool||typeof pool.query!=='function'||typeof pool.connect!=='function')throw Error('Worker pool required');
  const worker=(channel,repository,deliver)=>createNotificationWorker({
-  enabled:true,channel,repository:bindRepository(pool,repository),deliver});
+  enabled:true,channel,repository:bindRepository(pool,repository),deliver,
+  rateLimiter:createDeliveryRateLimiter({db:pool,mode})});
  let runOnce,idleMs=2000,activeMs=250;
  if(mode==='publisher'){
   runOnce=createTransitionPublisher({pool,scope}).runOnce;

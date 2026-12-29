@@ -6,10 +6,16 @@ const {challengeDigest}=require('../recipientProofService');
 const {formatEmailConfirmation}=require('./emailMessageFormatter');
 const {confirmEmailRecipient}=require('./emailRecipientProof');
 // Trusted internal callers only. No HTTP route, no automatic resend.
-function createEmailEnrollmentService({pool,vault,brevo}={}){
+function createEmailEnrollmentService({pool,vault,brevo,rateLimiter=null}={}){
  if(!pool||typeof pool.connect!=='function'||!vault||typeof vault.seal!=='function'||
     typeof vault.open!=='function'||!brevo||typeof brevo.sendMessage!=='function')
   throw Error('Email enrollment dependencies required');
+ if(rateLimiter!==null&&(typeof rateLimiter.challenge!=='function'||typeof rateLimiter.confirm!=='function'))throw Error('Invalid enrollment limiter');
+ async function budget(actorUserId,destination){
+  if(rateLimiter===null)return null;
+  const b=await rateLimiter.challenge({channel:'email',actorUserId,destination});
+  return b.allowed===true?null:{status:'rate_limited',retryAfterSeconds:b.retryAfterSeconds};
+ }
  async function tx(work){
   const c=await pool.connect();let destroy=false;
   try{await c.query('BEGIN');const result=await work(c);await c.query('COMMIT');return result;}
@@ -26,6 +32,7 @@ function createEmailEnrollmentService({pool,vault,brevo}={}){
  }
  async function enroll({actorUserId,email,signal}={}){
   id(actorUserId,'actorUserId');const destination=normalizeDestination('email',email);
+  const denied=await budget(actorUserId,destination);if(denied)return denied;
   const p=await tx(async c=>{
    const result=await prepareRecipientEnrollment(c,{userId:actorUserId,channel:'email',destination,vault});
    if(result.status!=='pending')return {status:result.status};
@@ -61,9 +68,16 @@ function createEmailEnrollmentService({pool,vault,brevo}={}){
    `,[actorUserId,recipientId]);
    return {status:'pending',recipientId,destination,challenge};
   });
+  if(p.status==='pending'){const denied=await budget(actorUserId,p.destination);if(denied)return denied;}
   return send(p,signal);
  }
- async function confirm(args){return tx(c=>confirmEmailRecipient(c,args));}
+ async function confirm(args){
+  if(rateLimiter!==null){
+   const b=await rateLimiter.confirm({channel:'email',actorUserId:args.actorUserId});
+   if(b.allowed!==true)return {status:'rate_limited',retryAfterSeconds:b.retryAfterSeconds};
+  }
+  return tx(c=>confirmEmailRecipient(c,args));
+ }
  return Object.freeze({enroll,renew,confirm});
 }
 module.exports={createEmailEnrollmentService};

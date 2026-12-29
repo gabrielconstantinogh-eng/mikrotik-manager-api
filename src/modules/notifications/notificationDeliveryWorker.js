@@ -2,7 +2,7 @@
 // The worker is NOT registered with any runtime or systemd service.
 // Delivery adapters are injected by an explicit future opt-in. No endpoint,
 // credential, event body or provider integration exists in stage 12.3.
-function createNotificationWorker({repository,deliver,channel,enabled=false}={}){
+function createNotificationWorker({repository,deliver,channel,enabled=false,rateLimiter=null}={}){
  if(enabled!==true)return Object.freeze({
   runOnce:async()=>({status:'disabled'})
  });
@@ -10,6 +10,7 @@ function createNotificationWorker({repository,deliver,channel,enabled=false}={})
  if(!repository||['claimNext','acknowledge','reject'].some(
    k=>typeof repository[k]!=='function')||typeof deliver!=='function')
   throw Error('Worker dependencies not configured');
+ if(rateLimiter!==null&&(typeof rateLimiter.reserve!=='function'||typeof rateLimiter.pause!=='function'||typeof repository.deferLocal!=='function'))throw Error('Rate limiter not configured');
 
  async function runOnce(){
   const claim=await repository.claimNext({channel});
@@ -22,6 +23,13 @@ function createNotificationWorker({repository,deliver,channel,enabled=false}={})
    eventId:claim.eventId,eventAction:claim.eventAction,
    channel:claim.channel,recipientRef:claim.recipientRef
   }:{digestId:claim.digestId,channel:claim.channel,recipientRef:claim.recipientRef});
+  if(rateLimiter!==null){
+   const budget=await rateLimiter.reserve({recipientRef:claim.recipientRef});
+   if(budget?.allowed!==true){
+    const deferred=await repository.deferLocal({id:claim.id,token:claim.leaseToken,retryAfterSeconds:budget.retryAfterSeconds});
+    return {status:deferred?.status??'lease_lost'};
+   }
+  }
   let outcome='unknown',retryAfterSeconds;
   try{
    // Abort after 30 seconds, comfortably below the 60-second lease.
@@ -59,6 +67,7 @@ function createNotificationWorker({repository,deliver,channel,enabled=false}={})
   const code=outcome==='permanent_failure'?'PROVIDER_REJECTED':
    outcome==='rate_limited'?'RATE_LIMITED':
    outcome==='temporary_failure'?'CHANNEL_UNAVAILABLE':'UNKNOWN_OUTCOME';
+  if(outcome==='rate_limited'&&rateLimiter!==null)await rateLimiter.pause(retryAfterSeconds??60);
   const result=await repository.reject({...key,errorCode:code,
    ...(retryAfterSeconds===undefined?{}:{retryAfterSeconds})});
   return {status:result?.status??'lease_lost'};
