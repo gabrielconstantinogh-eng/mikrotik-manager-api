@@ -489,3 +489,21 @@ REVIEWED_MODES permanece vazio. Não aplicar migrations na produção,
 não habilitar captura ou serviços, não realizar merge automaticamente.
 A etapa de regressão dos cenários implementados está aprovada;
 a autorização de produção permanece separada.
+
+## 12.6.10F — encerramento funcional complementar
+Modo opt-in MKM_NOTIFICATION_FUNCTIONAL_LAB=1 junto ao PROCESS_LAB=1:
+usa mesmo container/peer/runtime homologado; não repete tempestade
+ou restart. Fixture histórica sintética já validada em SQL, agora
+com destino criptografado pela vault de teste e execução real do
+materializer, delivery adapter, limitador e Brevo simulado. Verifica
+snapshot não vazio, cobertura explicitamente limitada e ACK.
+Email aceito com resposta perdida: exige dead/UNKNOWN_OUTCOME e
+uma tentativa, uma aceitação simulada. Revogação concorrente:
+sessão real publisher mantém lock do destinatário, sessão DBA
+DELETE espera (pg_blocking_pids), cancela job e regrant não o revive.
+Não é corrida com publisher completo em andamento ou envio em voo.
+Não prova observação contínua, não habilita resumo vazio, não prova
+entrega real do provedor. Fixtures retrodatadas apenas no container.
+Roteiro ainda não executado; não declarar encerramento aprovado.
+Units definitivas e políticas de supressão/continuidade continuam
+bloqueios de implantação. REVIEWED_MODES vazio.

@@ -27,6 +27,7 @@ async function main(){
   if(result.rows[0]?.role!==ROLES[mode]||result.rows[0].db!=='mikrotik_manager'||result.rows[0].local!==true)throw Error('Wrong database identity');
   const simulated=createSimulatedProviders({updates:[{update_id:70001}],onAccepted:async x=>{
    log({event:'accepted',...x});
+   if(mode==='email'&&fs.existsSync('/tmp/mkm-process-lab/lose-email-ack'))throw Error('Synthetic accepted response lost');
    if(mode==='telegram'&&fs.existsSync('/tmp/mkm-process-lab/hold-telegram')){
     log({event:'held_after_accept',pid:process.pid});
     await new Promise(resolve=>setTimeout(resolve,25000));

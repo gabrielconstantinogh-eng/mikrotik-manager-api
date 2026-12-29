@@ -76,6 +76,11 @@ run_notification_process_lab(){
   for i in {1..30}; do if ready_mode "$mode"; then ok=1;break;fi;sleep 1;done
   if [[ "$ok" != 1 ]]; then collect; echo "Readiness failed: $mode" >&2;return 1;fi
  done
+ if [[ "${MKM_NOTIFICATION_FUNCTIONAL_LAB:-0}" = 1 ]]; then
+  source deploy/notifications/run-functional-lab.inc.sh
+  run_notification_functional_lab
+  return
+ fi
  sql mikrotik_manager -c "INSERT INTO public.monitoring_events(equipment_id,event_type,severity,message) VALUES(900001,'equipment_unreachable','critical','process lab incident')"
  wait_sql "SELECT count(*) FROM public.notification_outbox WHERE status='delivered'" 2 45
  wait_sql "SELECT count(*) FROM public.telegram_update_receipts WHERE bot_id=12345 AND update_id=70001" 1 20
