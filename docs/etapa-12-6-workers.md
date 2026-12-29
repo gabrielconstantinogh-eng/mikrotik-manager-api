@@ -326,3 +326,19 @@ sem cobertura suficiente; teste de entrega ambígua email, restart
 real PostgreSQL/systemd e revogação concorrente pendentes. Roteiro
 pode exigir correções de ACL/fixtures/compatibilidade de Node.
 Nenhuma alteração em produção; REVIEWED_MODES vazio.
+
+## 12.6.10D/E — resultado ambíguo e revogação (lote 5)
+Email urgente e digest: resultado UNKNOWN_OUTCOME/TRANSPORT_TIMEOUT
+termina em dead, sem retry automático. Lease expirado de email não
+é reclamado; manutenção reconcilia como dead (expired se prazo final
+passou), com código UNKNOWN_OUTCOME. Telegram conserva at-least-once.
+Tradeoff: falha antes do envio também pode deixar email sem entrega,
+pois não há prova persistida do início da chamada ao provedor.
+Não é garantia de exatamente uma vez. Grants manutenção para código.
+Migration 054: revogação via DELETE cancela filas/leases e digest
+afetado, remove ledger/recorrência e audita. UPDATE de vínculo proibido.
+Regrant não ressuscita job cancelado. Ainda falta serializar revogação
+com publicação concorrente e testar envio em voo; não há endpoint de
+gestão de escopo. Três testes JS de estrutura SQL e fixture PostgreSQL
+de revogação; não executados. Digest coverage e laboratório pendentes.
+REVIEWED_MODES vazio, sem deploy.

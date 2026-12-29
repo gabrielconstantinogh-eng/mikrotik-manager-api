@@ -9,4 +9,5 @@ CREATE POLICY notify_publisher_read ON public.notification_outbox FOR SELECT TO 
 GRANT SELECT(id,equipment_id,event_type,severity) ON public.monitoring_events TO mkm_notify_publish;
 GRANT EXECUTE ON FUNCTION public.mkm_notify_schedule_due(bigint),public.mkm_notify_lock_preferences(bigint),public.mkm_notify_email_authorized(bigint,bigint) TO mkm_notify_digest;
 GRANT SELECT(next_due_at) ON public.notification_email_preferences TO mkm_notify_digest;
+GRANT UPDATE(last_error_code) ON public.notification_outbox,public.notification_digest_runs TO mkm_notify_maintenance;
 COMMIT;

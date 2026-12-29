@@ -75,7 +75,7 @@ async function claimNext(db,{channel}={}){
    JOIN public.users u ON u.id=r.user_id AND u.is_active
    JOIN public.notification_email_preferences p ON p.recipient_id=r.id AND p.digest_enabled
    WHERE d.window_end+interval '48 hours'>statement_timestamp() AND d.attempt_count<12
-   AND ((d.status='queued' AND d.next_attempt_at<=statement_timestamp()) OR (d.status='leased' AND d.lease_until<=statement_timestamp()))
+   AND d.status='queued' AND d.next_attempt_at<=statement_timestamp()
    ORDER BY d.next_attempt_at,d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
   )
   UPDATE public.notification_digest_runs d SET status='leased',attempt_count=d.attempt_count+1,
@@ -102,7 +102,7 @@ async function reject(db,{id:runId,token,errorCode,retryAfterSeconds=0}={}){
  const result=await db.query(`
   UPDATE public.notification_digest_runs SET
    status=CASE WHEN window_end+interval '48 hours'<=statement_timestamp() THEN 'expired'
-    WHEN $3='PROVIDER_REJECTED' OR attempt_count>=12 THEN 'dead' ELSE 'queued' END,
+    WHEN $3 IN ('PROVIDER_REJECTED','UNKNOWN_OUTCOME','TRANSPORT_TIMEOUT') OR attempt_count>=12 THEN 'dead' ELSE 'queued' END,
    next_attempt_at=LEAST(window_end+interval '48 hours',statement_timestamp()+make_interval(secs=>
     GREATEST($4::double precision,LEAST(3600.0,30.0*power(2.0,(attempt_count-1)::double precision))))),
    lease_token=NULL,lease_until=NULL,last_error_code=$3,updated_at=statement_timestamp()
@@ -116,11 +116,11 @@ async function sweep(db){
   WITH candidates AS (
    SELECT id FROM public.notification_digest_runs
    WHERE (status IN ('pending','queued','leased') AND window_end+interval '48 hours'<=statement_timestamp())
-    OR (status='leased' AND lease_until<=statement_timestamp() AND attempt_count>=12)
+    OR (status='leased' AND lease_until<=statement_timestamp())
    ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED
   )
   UPDATE public.notification_digest_runs d SET status=CASE WHEN d.window_end+interval '48 hours'<=statement_timestamp()
-   THEN 'expired' ELSE 'dead' END,lease_token=NULL,lease_until=NULL,updated_at=statement_timestamp()
+   THEN 'expired' ELSE 'dead' END,last_error_code=CASE WHEN d.status='leased' THEN 'UNKNOWN_OUTCOME' ELSE d.last_error_code END,lease_token=NULL,lease_until=NULL,updated_at=statement_timestamp()
   FROM candidates c WHERE d.id=c.id
  `);
  return result.rowCount;

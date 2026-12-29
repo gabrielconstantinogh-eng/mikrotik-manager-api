@@ -86,7 +86,7 @@ async function claimNext(db,{channel}={}){
    AND (
      (o.status='queued' AND o.not_before<=statement_timestamp()
         AND o.next_attempt_at<=statement_timestamp())
-     OR (o.status='leased' AND o.lease_until<=statement_timestamp())
+     OR (o.channel='telegram' AND o.status='leased' AND o.lease_until<=statement_timestamp())
    )
    ORDER BY o.next_attempt_at,o.id LIMIT 1 FOR UPDATE OF o SKIP LOCKED
   )
@@ -127,10 +127,10 @@ async function reject(db,{id,token,errorCode,retryAfterSeconds=0}={}){
   UPDATE public.notification_outbox SET
    status=CASE
     WHEN expires_at<=statement_timestamp() THEN 'expired'
-    WHEN $3::boolean OR attempt_count>=12 THEN 'dead'
+    WHEN $3::boolean OR (channel='email' AND $4 IN ('UNKNOWN_OUTCOME','TRANSPORT_TIMEOUT')) OR attempt_count>=12 THEN 'dead'
     ELSE 'queued' END,
    next_attempt_at=CASE
-    WHEN expires_at<=statement_timestamp() OR $3::boolean
+    WHEN expires_at<=statement_timestamp() OR $3::boolean OR (channel='email' AND $4 IN ('UNKNOWN_OUTCOME','TRANSPORT_TIMEOUT'))
          OR attempt_count>=12 THEN next_attempt_at
     ELSE statement_timestamp()+make_interval(secs =>
        LEAST(GREATEST(0,EXTRACT(EPOCH FROM (expires_at-statement_timestamp())))::double precision,
@@ -154,12 +154,13 @@ async function sweep(db){
     ((status='queued' OR status='leased')
       AND expires_at<=statement_timestamp())
     OR (status='leased' AND lease_until<=statement_timestamp()
-      AND attempt_count>=12)
+      AND (channel='email' OR attempt_count>=12))
    ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED
   )
   UPDATE public.notification_outbox o SET
    status=CASE WHEN o.expires_at<=statement_timestamp()
      THEN 'expired' ELSE 'dead' END,
+   last_error_code=CASE WHEN o.channel='email' AND o.status='leased' THEN 'UNKNOWN_OUTCOME' ELSE o.last_error_code END,
    lease_token=NULL,lease_until=NULL,updated_at=statement_timestamp()
   FROM selected s WHERE o.id=s.id RETURNING o.id::text
  `);
