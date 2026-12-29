@@ -206,3 +206,21 @@ Próximo lote: completar contratos operacionais e testes de integração
 com transporte simulado, processos reais e banco descartável; medir
 recuperação após interrupção e evitar reenvio ambíguo de email.
 REVIEWED_MODES permanece vazio até homologação e revisão de rollout.
+
+## 12.6.10A — autorização explícita de equipamentos
+Migration 049 cria relação destinatário/equipamento vazia por padrão.
+Não herdar acesso global do inventário compartilhado. Funções estreitas
+SECURITY DEFINER, sem leitura de credenciais, verificam destinatário
+ativo/verificado/habilitado, usuário ativo, monitoramento habilitado,
+equipamento existente e ausência de descomissionamento. Fanout exige
+concessão e verificação anteriores à captura. Sem concessão retroativa.
+Resolver JS preparado, não registrado no entrypoint de produção.
+Digest retorna historyComplete=false deliberadamente: lista atual não
+prova cobertura histórica. Faltam trilha de alterações de escopo,
+revogação/reativação atômica, locks de publicação e prova, isolamento
+por canal das funções de autorização e contrato de purge dos FKs.
+A função de autorização retorna apenas booleano mas aceita qualquer ID;
+revisar restrição por canal antes de liberar LOGIN. Nenhum endpoint de
+concessão, nenhuma autorização real criada. Três testes unitários e
+um roteiro SQL adicionados ao harness; execução pendente.
+REVIEWED_MODES permanece vazio. Homologação operacional ainda não concluída.

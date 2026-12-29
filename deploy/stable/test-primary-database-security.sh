@@ -130,6 +130,11 @@ echo '===== NOTIFICATION RETENTION ====='
 sql mikrotik_manager < deploy/notifications/worker-retention-grants.sql
 sql mikrotik_manager < tests/notifications/retention.primary.postgres.sql
 
+echo '===== NOTIFICATION EQUIPMENT SCOPE ====='
+{ printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/049_notification_equipment_scope.sql; } | sql mikrotik_manager
+sql mikrotik_manager < deploy/notifications/worker-scope-grants.sql
+sql mikrotik_manager < tests/notifications/equipmentScope.primary.postgres.sql
+
 # Explicit mappings for each technical OS account, including root enrollment.
 docker exec "$cid" sh -ec '
  while read -r map os role; do
