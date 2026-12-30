@@ -188,6 +188,11 @@ echo '===== NOTIFICATION API CONFIGURATION ====='
 { printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/058_notification_api_configuration.sql; } | sql mikrotik_manager
 sql mikrotik_manager < tests/notifications/apiConfiguration.primary.postgres.sql
 
+echo '===== NOTIFICATION ENROLLMENT CONTRACTS ====='
+{ printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/059_notification_enrollment_contracts.sql; } | sql mikrotik_manager
+sql mikrotik_manager < deploy/notifications/enrollment-role.sql
+sql mikrotik_manager < tests/notifications/enrollmentContracts.primary.postgres.sql
+
 # Explicit mappings for each technical OS account, including root enrollment.
 docker exec "$cid" sh -ec '
  while read -r map os role; do

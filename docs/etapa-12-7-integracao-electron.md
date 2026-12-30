@@ -53,3 +53,24 @@ Testes negativos SQL e seis HTTP preparados, não executados.
 Falta fixture positiva com sessões reais e concorrência do contrato;
 enrollment/proofs HTTP e role dedicada ficam no A.3.
 Sem implantação, sem alteração do Electron ou liberação dos workers.
+
+## Lote A.3 — contratos de vinculação (primeira parte)
+Migration 059: reserva persistente de envio antes de criar/renovar
+desafio, transação única, destinatário selado e hash SHA256, validade
+10min, renovação somente expirada, 10 contatos não revogados/canal.
+Confirmação email vincula sessão/actor, 5 erros por proof e orçamento
+persistente 20/10min; confirmação Telegram permanece no polling
+autenticado pelo chat. Verificação não habilita alertas.
+Role mkm_notify_enroll NOLOGIN, somente funções de preparo, leitura
+de destino para renovação e pausa de canal. Sem grants de ciphertext
+à API. Broker JS entrega por adaptadores existentes e não devolve código.
+Rotas HTTP desenvolvidas com broker injetado: POST enrollment,
+recipients/:id/renew, recipients/:id/confirm-email. Não registradas
+no app principal ainda: falta transporte Unix socket protegido,
+identidade peer dedicada e unidade de serviço com LoadCredential,
+testes positivos reais de sessão/proof, isolamento e integração HTTP.
+Não usar broker com pool ou segredos da API. Não liberar produção.
+Destinatário revogado não pode ser recadastrado com mesmo endereço
+por enquanto (unique anterior), requer política explícita de rebind.
+Possível entrega em trânsito após revogação; falha ambígua não reenvia.
+Testes negativos SQL e unitários preparados; não executados.
