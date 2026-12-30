@@ -110,3 +110,32 @@ positiva sequencia operações mutáveis em IF separados e verifica replay.
 Reexecutar apenas harness PostgreSQL descartável; sem alteração em
 JS ou units. Não criar migration de reparo para schema nunca implantado.
 Não declarar lote homologado até obter resultado real.
+
+## Homologação acumulada do Lote A e passagem para Electron
+Evidência: saída da VPS fornecida pelo usuário, revisão 77e2a9f,
+test-primary-database-security.sh, duração 1m04s, sem erros.
+Migrations 001–059 e todos os testes PostgreSQL do roteiro aprovados.
+Marcadores:
+- MKM_NOTIFICATION_API_READ_CONTRACTS_OK
+- MKM_NOTIFICATION_API_CONFIGURATION_OK
+- MKM_NOTIFICATION_ENROLLMENT_CONTRACTS_OK
+- MKM_NOTIFICATION_API_ENROLLMENT_LIFECYCLE_OK
+- MKM_NOTIFICATION_PEER_ISOLATION_OK
+- MKM_NOTIFICATION_SESSION_RECOVERY_OK
+- MKM_STAGE_11_DATABASE_SECURITY_OK
+
+A fixture positiva confirma cadastro selado sintético, leitura por
+sessão/usuário, rejeição cross-user, prova errada/correta e replay,
+ativação explícita, escopo, preferências e revogação. Peer isolation
+inclui sete roles com negativas cross-role, outro DB e TCP.
+Resultados acumulados: NOTIFICATIONS 260/260, API PASS com 8 skips
+e SYSTEMD PASS em 2beecf7; POSTGRES PASS em 77e2a9f. Não houve
+execução única de todos os grupos no mesmo commit. Correção restrita
+ao SQL 059 e fixture. Lote A aprovado no escopo testado para iniciar
+Lote B (Electron HTTP/IPC/preload e tela principal).
+Não implica homologação operacional do broker independente, ACL
+real do socket entre processos, envio real ou confirmação Telegram
+integrada por HTTP. Rebind de contato revogado, testes de renovação,
+limites e integração final seguem pendentes. API e broker continuam
+desabilitados por padrão; REVIEWED=false e REVIEWED_MODES vazio.
+Nenhum merge, migration ou ativação em produção autorizado.
