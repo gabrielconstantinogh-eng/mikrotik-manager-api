@@ -32,6 +32,11 @@ SQL
  done
  if [[ "$ready" != 1 ]]; then docker exec "$cid" cat "$d/broker.log" >&2 || true; echo "Enrollment broker readiness failed" >&2; return 1; fi
  echo MKM_ENROLLMENT_BROKER_READY
+ if [[ "${MKM_NOTIFICATION_INTERACTIVE_LAB:-0}" = 1 ]]; then
+  source deploy/notifications/run-interactive-enrollment.inc.sh
+  run_interactive_enrollment_lab
+  return
+ fi
  for pair in mkm_notify_email:deny mikrotik_manager:api mkm_notify_poll:poll;do
   echo "===== ENROLLMENT LAB ${pair#*:} ====="
   docker exec -e LD_LIBRARY_PATH=/opt/mkm-lab-native -u "${pair%%:*}" "$cid" /usr/local/bin/mkm-lab-node /opt/mkm-process-lab/tests/notifications/helpers/enrollmentIntegrationLab.js "${pair#*:}"

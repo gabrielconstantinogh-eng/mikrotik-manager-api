@@ -11,7 +11,7 @@ const {createWorkerContracts}=require('../../../src/modules/notifications/runtim
 const {createTelegramClient}=require('../../../src/modules/notifications/telegram/telegramClient');
 const {createBrevoClient}=require('../../../src/modules/notifications/email/brevoClient');
 const dir='/tmp/mkm-enrollment-integration',socketPath=dir+'/broker.sock';
-const mode=process.argv[2],roles={broker:'mkm_notify_enroll',api:'mikrotik_manager',poll:'mkm_notify_poll',deny:'mkm_notify_email'};
+const mode=process.argv[2],roles={broker:'mkm_notify_enroll',api:'mikrotik_manager',poll:'mkm_notify_poll',interactive:'mikrotik_manager',deny:'mkm_notify_email'};
 function guard(){
  assert.equal(process.argv.length,3);assert.ok(Object.hasOwn(roles,mode));
  assert.equal(os.userInfo().username,roles[mode]);assert.ok(process.getuid()>0);
@@ -32,6 +32,7 @@ function providers(){
    return json({ok:true,result:{message_id:1,chat:{id:body.chat_id}}});
   }
   if(url.endsWith('/getUpdates')){
+   if(!fs.existsSync(dir+'/telegram-proof'))return json({ok:true,result:[]});
    const text=fs.readFileSync(dir+'/telegram-proof','utf8');
    return json({ok:true,result:[{update_id:77001,message:{chat:{id:987654321,type:'private'},from:{id:987654321,is_bot:false},text}}].filter(x=>x.update_id>=(body.offset??0))});
   }
@@ -67,8 +68,11 @@ async function main(){
    const result=await poll.runOnce();assert.equal(result.status,'polled');assert.equal(result.verified,1);
    console.log('MKM_ENROLLMENT_TELEGRAM_POLL_OK');return;
   }
+  if(mode==='interactive'){
+   Object.assign(process.env,{DB_HOST:'/var/run/postgresql',DB_PORT:'5432',DB_NAME:'mikrotik_manager',DB_USER:'mikrotik_manager',DB_PASSWORD:'',JWT_ACCESS_TTL:'15m'});
+  }
   const app=require('fastify')({logger:false});
-  await app.register(require('@fastify/jwt'),{secret:'disposable-integration-only-'.repeat(4)});
+  await app.register(require('@fastify/jwt'),{secret:mode==='interactive'?require('node:crypto').randomBytes(64).toString('hex'):'disposable-integration-only-'.repeat(4)});
   await app.register(require('@fastify/rate-limit'),{global:false});
   app.decorate('authenticate',async(req,reply)=>{
    try{
@@ -80,6 +84,14 @@ async function main(){
   await app.register(require('../../../src/modules/notifications/notificationReadRoutes'),{pool});
   await app.register(require('../../../src/modules/notifications/notificationConfigRoutes'),{pool});
   await app.register(require('../../../src/modules/notifications/notificationEnrollmentRoutes'),{pool,broker:createEnrollmentClient({socketPath})});
+  if(mode==='interactive'){
+   // Dedicated test account and real auth routes; no production token.
+   await app.register(require('../../../src/modules/auth/authRoutes'));
+   await app.listen({host:'127.0.0.1',port:13001});
+   console.log('MKM_INTERACTIVE_API_READY');
+   await new Promise(resolve=>process.once('SIGTERM',resolve));
+   await app.close();return;
+  }
   const headers={authorization:'Bearer '+app.jwt.sign({sub:'930001',sid:'930001'})};
   const other={authorization:'Bearer '+app.jwt.sign({sub:'930002',sid:'930002'})};
   async function call(method,url,payload,status=200,h=headers){

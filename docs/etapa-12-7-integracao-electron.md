@@ -188,3 +188,18 @@ login real, Electron IPC, renovação, systemd definitivo ou entrega
 externa real. C.3.2 deve preparar ambiente interativo isolado, com
 identidade e dados descartáveis, acesso restrito e limpeza explícita.
 Não habilitar flags na produção nem fazer merge automaticamente.
+
+## C.3.2 — laboratório interativo candidato
+Opt-in PROCESS_LAB=1 ENROLLMENT_LAB=1 INTERACTIVE_LAB=1.
+Reutiliza container network none, sem porta publicada, sem mount
+do host. API de notificações escuta loopback interno; authRoutes
+real com pool dedicado e conta sintética aleatória, JWT aleatório,
+mesmas rotas de notificações. Argon2 nativo requer compatibilidade
+do binário do host com imagem. Bridge stdio fixo via docker exec,
+cliente SSH no notebook. Código sintético de email no console
+do operador; polling Telegram simulado automático após envio.
+Somente destinos integration@example.org e 987654321.
+Não é app.js completo, não há dashboard/monitoramento geral
+nem workers de entrega ativos. Histórico pode ficar vazio.
+Sessão dura enquanto script foreground estiver aberto; Ctrl+C
+limpa container. Não usar credenciais/endereço reais. Não executado.
