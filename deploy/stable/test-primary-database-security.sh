@@ -10,6 +10,8 @@ docker image inspect postgres:16 >/dev/null
 cid=''
 cleanup(){ if [[ -n "$cid" ]]; then docker rm -f -v "$cid" >/dev/null; fi; }
 trap cleanup EXIT
+# Report the failing source location without printing commands or secrets.
+trap 'rc=$?; printf "LAB FAILED: %s:%s (exit %s)\\n" "${BASH_SOURCE[0]}" "$LINENO" "$rc" >&2' ERR
 trap 'exit 130' INT
 trap 'exit 143' TERM
 password="$(openssl rand -hex 24)"

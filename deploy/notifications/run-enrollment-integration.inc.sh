@@ -2,9 +2,10 @@
 run_enrollment_integration_lab(){
  test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$cid")" = none
  test "${MKM_NOTIFICATION_ENROLLMENT_LAB:-0}" = 1
- local d=/tmp/mkm-enrollment-integration i ready=0
+ local d=/tmp/mkm-enrollment-integration i ready=0 pair
+ echo '===== ENROLLMENT LAB IDENTITIES ====='
  docker exec "$cid" sh -ec '
-  useradd -M -s /usr/sbin/nologin mikrotik_manager
+  id mikrotik_manager >/dev/null 2>&1 || useradd -M -s /usr/sbin/nologin mikrotik_manager
   groupadd mkm_enrollment_fixture
   usermod -aG mkm_enrollment_fixture mikrotik_manager
   usermod -aG mkm_enrollment_fixture mkm_notify_enroll
@@ -29,8 +30,10 @@ SQL
   if docker exec "$cid" test -S "$d/broker.sock" && docker exec "$cid" grep -q MKM_ENROLLMENT_BROKER_READY "$d/broker.log";then ready=1;break;fi
   sleep 1
  done
- test "$ready" = 1
+ if [[ "$ready" != 1 ]]; then docker exec "$cid" cat "$d/broker.log" >&2 || true; echo "Enrollment broker readiness failed" >&2; return 1; fi
+ echo MKM_ENROLLMENT_BROKER_READY
  for pair in mkm_notify_email:deny mikrotik_manager:api mkm_notify_poll:poll;do
+  echo "===== ENROLLMENT LAB ${pair#*:} ====="
   docker exec -e LD_LIBRARY_PATH=/opt/mkm-lab-native -u "${pair%%:*}" "$cid" /usr/local/bin/mkm-lab-node /opt/mkm-process-lab/tests/notifications/helpers/enrollmentIntegrationLab.js "${pair#*:}"
  done
  test "$(sql mikrotik_manager -Atq -c "SELECT count(*) FROM public.notification_recipients WHERE user_id=930001 AND channel='telegram' AND status='verified' AND NOT enabled")" = 1

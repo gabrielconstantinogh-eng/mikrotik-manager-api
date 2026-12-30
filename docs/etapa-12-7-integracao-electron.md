@@ -157,3 +157,12 @@ Não é servidor HTTP para Electron, nem valida app.js integral,
 login real, IPC, systemd, entrega real ou renovação. Próxima rodada
 laboratório interativo isolado acessível ao desktop. Não executado.
 Produção permanece bloqueada.
+
+### C.3.1 — primeira tentativa d92662d
+VPS: 1m07s, PostgreSQL/ACL/lifecycle/peer aprovados. Saída interrompida
+após docker cp Node; sem marcador final. Causa exata não comprovada.
+Preflight nativo agora captura ldd completo antes de buscar libatomic,
+evita pipeline com awk exit antecipado, fallback cache ldconfig x86-64,
+e registra localização de falha sem imprimir comando ou segredos.
+Readiness do broker e fases identificadas no stdout. Sem alterações
+no runtime produtivo; repetir apenas laboratório descartável C.3.1.

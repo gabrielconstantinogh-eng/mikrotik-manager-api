@@ -16,16 +16,26 @@ run_notification_process_lab(){
  docker cp "$nodebin" "$cid:/usr/local/bin/mkm-lab-node"
  # Supply only libatomic if the image lacks it. Keep host libraries out of
  # PostgreSQL's search path; never copy/replace libc or the dynamic loader.
- local atomic_source
+ local atomic_source initial_ldd host_ldd
+ echo '===== NODE NATIVE PREFLIGHT ====='
  docker exec "$cid" mkdir -p /opt/mkm-lab-native
- if docker exec "$cid" ldd /usr/local/bin/mkm-lab-node | grep -F 'libatomic.so.1 => not found' >/dev/null; then
-  atomic_source="$(ldd "$nodebin" | awk '$1=="libatomic.so.1" && $2=="=>" && $3 ~ /^\// {print $3;exit}')"
-  test -n "$atomic_source"
+ # ldd may itself return nonzero for missing dependencies. Capture its
+ # entire output before matching, rather than pipefail/SIGPIPE in a probe.
+ initial_ldd="$(docker exec "$cid" ldd /usr/local/bin/mkm-lab-node 2>&1)" || true
+ printf '%s\n' "$initial_ldd" | tee "$logs/node-native-initial.log"
+ if [[ "$initial_ldd" == *'libatomic.so.1 => not found'* ]]; then
+  host_ldd="$(ldd "$nodebin")"
+  atomic_source="$(awk '$1=="libatomic.so.1" && $2=="=>" && $3 ~ /^\// && !found {print $3;found=1}' <<<"$host_ldd")"
+  if [[ -z "$atomic_source" ]]; then
+   atomic_source="$(ldconfig -p | awk '$1=="libatomic.so.1" && /x86-64/ && !found {print $NF;found=1}')"
+  fi
+  if [[ -z "$atomic_source" ]]; then echo 'Host libatomic not found' >&2;return 1;fi
   atomic_source="$(readlink -f "$atomic_source")"
   test -f "$atomic_source"
   docker cp "$atomic_source" "$cid:/opt/mkm-lab-native/libatomic.so.1"
   docker exec "$cid" chmod 644 /opt/mkm-lab-native/libatomic.so.1
  fi
+
  # A full loader check reports any remaining incompatibility explicitly.
  docker exec -e LD_LIBRARY_PATH=/opt/mkm-lab-native "$cid" ldd /usr/local/bin/mkm-lab-node | tee "$logs/node-native-dependencies.log"
  if grep -F 'not found' "$logs/node-native-dependencies.log"; then
