@@ -11,7 +11,7 @@ const {createWorkerContracts}=require('../../../src/modules/notifications/runtim
 const {createTelegramClient}=require('../../../src/modules/notifications/telegram/telegramClient');
 const {createBrevoClient}=require('../../../src/modules/notifications/email/brevoClient');
 const dir='/tmp/mkm-enrollment-integration',socketPath=dir+'/broker.sock';
-const mode=process.argv[2],roles={broker:'mkm_notify_enroll',api:'mikrotik_manager',poll:'mkm_notify_poll',interactive:'mikrotik_manager',deny:'mkm_notify_email'};
+const mode=process.argv[2],roles={broker:'mkm_notify_enroll',api:'mikrotik_manager',poll:'mkm_notify_poll',interactive:'mikrotik_manager',renewPrepare:'mikrotik_manager',renewConfirm:'mikrotik_manager',deny:'mkm_notify_email'};
 function guard(){
  assert.equal(process.argv.length,3);assert.ok(Object.hasOwn(roles,mode));
  assert.equal(os.userInfo().username,roles[mode]);assert.ok(process.getuid()>0);
@@ -39,7 +39,7 @@ function providers(){
   throw Error('Unknown fixture endpoint');
  }}),brevo:createBrevoClient({apiKey:key,senderEmail:'sender@example.org',fetchImpl:async(url,opts)=>{
   assert.equal(url,'https://api.brevo.com/v3/smtp/email');
-  const body=JSON.parse(opts.body);assert.equal(body.to[0].email,'integration@example.org');
+  const body=JSON.parse(opts.body);assert.ok(['integration@example.org','renewal@example.org'].includes(body.to[0].email));
   fs.writeFileSync(dir+'/email-proof',body.textContent.match(/[A-Za-z0-9_-]{43}/)[0],{mode:0o640});
   return json({messageId:'fixture-email'},201);
  }})};
@@ -101,6 +101,33 @@ async function main(){
    return body;
   }
   try{
+   if(mode==='renewPrepare'){
+    const result=await call('POST','/notifications/enrollment',{channel:'email',destination:'renewal@example.org'},202);
+    assert.equal(result.status,'challenge_sent');
+    const path='/notifications/recipients/'+result.recipientId;
+    await call('POST',path+'/renew',{channel:'email'},404);
+    await call('POST',path+'/renew',{channel:'email'},404,other);
+    assert.equal((await call('GET','/notifications/recipients')).items.find(r=>r.id===result.recipientId).status,'pending');
+    console.log('MKM_ENROLLMENT_EARLY_RENEW_DENIED_OK');
+    return;
+   }
+   if(mode==='renewConfirm'){
+    const row=(await call('GET','/notifications/recipients')).items.find(r=>r.channel==='email'&&r.status==='pending');
+    assert.ok(row);
+    const path='/notifications/recipients/'+row.id;
+    const old=fs.readFileSync(dir+'/email-proof','utf8');
+    await call('POST',path+'/confirm-email',{challenge:old},404);
+    const renewed=await call('POST',path+'/renew',{channel:'email'},202);
+    assert.equal(renewed.status,'challenge_sent');assert.equal(renewed.recipientId,row.id);
+    const fresh=fs.readFileSync(dir+'/email-proof','utf8');assert.notEqual(fresh,old);
+    await call('POST',path+'/confirm-email',{challenge:old},404);
+    await call('POST',path+'/confirm-email',{challenge:fresh});
+    await call('POST',path+'/confirm-email',{challenge:fresh},404);
+    await call('POST',path+'/renew',{channel:'email'},404);
+    await call('DELETE',path);
+    await call('POST','/notifications/enrollment',{channel:'email',destination:'renewal@example.org'},409);
+    console.log('MKM_ENROLLMENT_RENEWAL_AND_REVOKE_POLICY_OK');return;
+   }
    assert.equal((await app.inject('/notifications/recipients')).statusCode,401);
    const email=await call('POST','/notifications/enrollment',{channel:'email',destination:'integration@example.org'},202);
    assert.equal(email.status,'challenge_sent');assert.equal(Object.hasOwn(email,'challenge'),false);

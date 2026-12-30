@@ -230,3 +230,17 @@ Pendências: revisão visual e regressão final Lote D, renovação,
 rebind, runtime systemd e testes de provedor real antes de produção.
 Encerrar Electron e túnel, Ctrl+C no script da VPS para remover o
 container descartável. Sem merge nem habilitação de produção.
+
+## Lote D — regressão de renovação
+MKM_NOTIFICATION_FINAL_LAB=1 junto com PROCESS_LAB e ENROLLMENT_LAB
+ativa testes adicionais após lifecycle HTTP e polling existentes.
+Verifica renovação antecipada e cross-user negadas, expiração real no
+PostgreSQL descartável, código expirado recusado, renovação preserva ID,
+código anterior recusado, novo código aceito, replay recusado,
+renovação após verificação recusada e novo vínculo de endereço revogado
+recusado. Apenas DBA do container acelera tempo do fixture e limpa
+buckets descartáveis entre fases; não representa teste de duração
+real de cooldown. Política de revogação definitiva mantida; rebind
+exige revisão separada. Nenhuma alteração de migrations/ACL/produção.
+Regressão ainda não executada. Chat ID automático fica para revisão
+do runtime real do bot; não adicionar envio sem rate limit.

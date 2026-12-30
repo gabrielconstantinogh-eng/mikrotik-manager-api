@@ -42,5 +42,17 @@ SQL
   docker exec -e LD_LIBRARY_PATH=/opt/mkm-lab-native -u "${pair%%:*}" "$cid" /usr/local/bin/mkm-lab-node /opt/mkm-process-lab/tests/notifications/helpers/enrollmentIntegrationLab.js "${pair#*:}"
  done
  test "$(sql mikrotik_manager -Atq -c "SELECT count(*) FROM public.notification_recipients WHERE user_id=930001 AND channel='telegram' AND status='verified' AND NOT enabled")" = 1
+ if [[ "${MKM_NOTIFICATION_FINAL_LAB:-0}" = 1 ]]; then
+  echo '===== ENROLLMENT RENEWAL REGRESSION ====='
+  docker exec -e LD_LIBRARY_PATH=/opt/mkm-lab-native -u mikrotik_manager "$cid" /usr/local/bin/mkm-lab-node /opt/mkm-process-lab/tests/notifications/helpers/enrollmentIntegrationLab.js renewPrepare
+  # Expire ONLY the disposable pending fixture, preserve proof lifetime
+  # invariant by shifting both timestamps; reset the test rate buckets
+  # only for this isolated DB to model passage of the cooldown window.
+  test "$(sql mikrotik_manager -Atq -c "SELECT count(*) FROM public.notification_recipients WHERE user_id=930001 AND channel='email' AND status='pending'")" = 1
+  sql mikrotik_manager -c "UPDATE public.notification_recipient_proofs p SET created_at=statement_timestamp()-interval '11 minutes',expires_at=statement_timestamp()-interval '1 minute' FROM public.notification_recipients r WHERE r.id=p.recipient_id AND r.user_id=930001 AND r.channel='email' AND r.status='pending'"
+  sql mikrotik_manager -c "DELETE FROM public.notification_rate_buckets"
+  docker exec -e LD_LIBRARY_PATH=/opt/mkm-lab-native -u mikrotik_manager "$cid" /usr/local/bin/mkm-lab-node /opt/mkm-process-lab/tests/notifications/helpers/enrollmentIntegrationLab.js renewConfirm
+  echo MKM_NOTIFICATION_FINAL_LAB_OK
+ fi
  echo MKM_NOTIFICATION_ENROLLMENT_INTEGRATION_OK
 }
