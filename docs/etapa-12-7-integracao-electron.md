@@ -166,3 +166,25 @@ evita pipeline com awk exit antecipado, fallback cache ldconfig x86-64,
 e registra localização de falha sem imprimir comando ou segredos.
 Readiness do broker e fases identificadas no stdout. Sem alterações
 no runtime produtivo; repetir apenas laboratório descartável C.3.1.
+
+### C.3.1 — homologação aprovada (e2f8562)
+Evidência: saída da VPS fornecida pelo usuário, duração 1m14s.
+Migrations 001–059, ACL, ciclo de vida SQL e isolamento peer aprovados.
+Preflight detectou libatomic ausente, copiou a biblioteca isolada e
+confirmou dependências resolvidas e Node v26.13.1.
+Marcadores confirmados:
+- MKM_ENROLLMENT_BROKER_READY
+- MKM_ENROLLMENT_SOCKET_DENIED_OK
+- MKM_ENROLLMENT_HTTP_LIFECYCLE_OK
+- MKM_ENROLLMENT_TELEGRAM_POLL_OK
+- MKM_NOTIFICATION_ENROLLMENT_INTEGRATION_OK
+- MKM_NOTIFICATION_PROCESS_LAB_OK
+
+Broker em processo independente, socket Unix com ACL de laboratório,
+Fastify inject com JWT sintético e sessões PostgreSQL reais, provedores
+simulados, polling independente e confirmação Telegram persistida.
+Aprovado no escopo C.3.1. Não constitui homologação do app.js integral,
+login real, Electron IPC, renovação, systemd definitivo ou entrega
+externa real. C.3.2 deve preparar ambiente interativo isolado, com
+identidade e dados descartáveis, acesso restrito e limpeza explícita.
+Não habilitar flags na produção nem fazer merge automaticamente.
