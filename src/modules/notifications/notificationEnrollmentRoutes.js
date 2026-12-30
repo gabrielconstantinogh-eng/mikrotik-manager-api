@@ -35,8 +35,8 @@ async function notificationEnrollmentRoutes(app,{pool,broker}){
    }catch{req.log.warn({component:'notifications'},'Enrollment unavailable');return reply.code(503).send({error:'Vinculação temporariamente indisponível.'});}
   });
  }
- route('/notifications/enrollment',object({channel,destination:{type:'string',minLength:1,maxLength:320}}),a=>broker.request({...a,recipientId:null}));
- route('/notifications/recipients/:id/renew',object({channel}),a=>broker.request(a),true);
+ route('/notifications/enrollment',object({channel,destination:{type:'string',minLength:1,maxLength:320}}),a=>broker.request({actorUserId:a.actorUserId,sessionId:a.sessionId,channel:a.channel,destination:a.destination,recipientId:null}));
+ route('/notifications/recipients/:id/renew',object({channel}),a=>broker.request({actorUserId:a.actorUserId,sessionId:a.sessionId,channel:a.channel,recipientId:a.recipientId}),true);
  route('/notifications/recipients/:id/confirm-email',object({challenge:{type:'string',pattern:'^[A-Za-z0-9_-]{43}$'}}),async a=>{
   const r=await pool.query('SELECT * FROM public.mkm_notify_api_confirm_email($1::bigint,$2::bigint,$3::bigint,$4)',[a.actorUserId,a.sessionId,a.recipientId,a.hash]);
   return {status:r.rows[0]?.status,retryAfterSeconds:r.rows[0]?.retry_after_seconds};

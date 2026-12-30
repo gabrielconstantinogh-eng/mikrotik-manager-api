@@ -90,6 +90,10 @@ app.decorate('authenticate', async function (request, reply) {
             await app.register(require('./modules/notifications/notificationReadRoutes'), { pool });
             if (process.env.MKM_NOTIFICATION_CONFIG_ENABLED === '1') {
                 await app.register(require('./modules/notifications/notificationConfigRoutes'), { pool });
+                if (process.env.MKM_NOTIFICATION_ENROLLMENT_API_ENABLED === '1') {
+                    const { createEnrollmentClient } = require('./modules/notifications/runtime/enrollmentTransport');
+                    await app.register(require('./modules/notifications/notificationEnrollmentRoutes'), { pool, broker: createEnrollmentClient() });
+                }
             }
         }
         await app.register(vpsRoutes, { pool });

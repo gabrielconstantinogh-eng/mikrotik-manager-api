@@ -74,3 +74,27 @@ Destinatário revogado não pode ser recadastrado com mesmo endereço
 por enquanto (unique anterior), requer política explícita de rebind.
 Possível entrega em trânsito após revogação; falha ambígua não reenvia.
 Testes negativos SQL e unitários preparados; não executados.
+
+## Lote A.3 — transporte e integração candidata
+Socket Unix fixo /run/mkm-notification-enrollment/broker.sock,
+HTTP local POST /enrollment, JSON limitado a 4KiB, concorrência 4,
+timeout, sem retry automático, allowlists de entrada e resposta.
+API registra rotas somente com as três flags (API, CONFIG,
+ENROLLMENT_API_ENABLED=1). Sem credenciais de provider na API.
+Unit separada mikrotik-enrollment-broker.service, usuário/grupo
+mkm_notify_enroll, RuntimeDirectory 0750, socket 0660, LoadCredential.
+Instalação exige adicionar exclusivamente a conta OS da API ao
+grupo do broker, confirmar ACL e reiniciar sessão/serviço da API.
+Não fazer isso agora. Peer fragment inclui sétima role, testes
+cross-role, outro DB e TCP negado no container. Role NOLOGIN fora
+do laboratório. Entrypoint REVIEWED=false é bloqueio de release
+independente da flag. Unit candidata não instalada.
+Teste Unix real no processo Node, fixture PostgreSQL positiva com
+dois usuários e sessões, prova errada/correta, enable, scope,
+preferência, leitura e revoke; sem envio externo. Ainda não executado.
+Rebind de endereço revogado continua bloqueado pelo unique.
+Limitações: socket ACL confia nos membros do grupo, não autentica
+UID por SO_PEERCRED; timeout não desfaz envio externo; nenhuma
+garantia de envio único após perda de resposta. Testar broker em
+processo separado com ACL real e provedores simulados antes de
+liberar produção. Não declarar integração operacional aprovada.

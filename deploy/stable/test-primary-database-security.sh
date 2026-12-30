@@ -192,6 +192,7 @@ echo '===== NOTIFICATION ENROLLMENT CONTRACTS ====='
 { printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/059_notification_enrollment_contracts.sql; } | sql mikrotik_manager
 sql mikrotik_manager < deploy/notifications/enrollment-role.sql
 sql mikrotik_manager < tests/notifications/enrollmentContracts.primary.postgres.sql
+sql mikrotik_manager < tests/notifications/apiEnrollmentLifecycle.primary.postgres.sql
 
 # Explicit mappings for each technical OS account, including root enrollment.
 docker exec "$cid" sh -ec '
