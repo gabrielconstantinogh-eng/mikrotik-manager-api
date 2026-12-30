@@ -41,6 +41,11 @@ run_notification_process_lab(){
  docker cp node_modules "$cid:/opt/mkm-process-lab/node_modules"
  docker exec "$cid" sh -ec 'printf "%s\n" MKM_DISPOSABLE_PROCESS_LAB_V1 >/tmp/mkm-process-lab-marker; chmod 444 /tmp/mkm-process-lab-marker; chmod 1777 /tmp/mkm-process-lab; chmod -R a+rX /opt/mkm-process-lab'
  docker exec -e LD_LIBRARY_PATH=/opt/mkm-lab-native -u mkm_notify_publish "$cid" sh -ec 'cd /opt/mkm-process-lab; /usr/local/bin/mkm-lab-node -e "require(\"pg\")"'
+ if [[ "${MKM_NOTIFICATION_ENROLLMENT_LAB:-0}" = 1 ]]; then
+  source deploy/notifications/run-enrollment-integration.inc.sh
+  run_enrollment_integration_lab
+  return
+ fi
  node tests/notifications/helpers/processLabSeed.js | sql mikrotik_manager
  start_mode(){
   local mode="$1" role="$2"

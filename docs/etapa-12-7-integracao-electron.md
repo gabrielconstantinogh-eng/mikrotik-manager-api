@@ -139,3 +139,21 @@ integrada por HTTP. Rebind de contato revogado, testes de renovação,
 limites e integração final seguem pendentes. API e broker continuam
 desabilitados por padrão; REVIEWED=false e REVIEWED_MODES vazio.
 Nenhum merge, migration ou ativação em produção autorizado.
+
+## C.3 — laboratório de integração HTTP/broker (primeira rodada)
+Modo MKM_NOTIFICATION_PROCESS_LAB=1 MKM_NOTIFICATION_ENROLLMENT_LAB=1
+no harness descartável existente. Reutiliza cópia Node e libatomic;
+não inicia os seis workers, não repete carga/restart. PostgreSQL real,
+roles peer, broker em processo separado e socket Unix com modo 0660.
+Fastify inject com JWT sintético, sessão real, rotas reais e pool API
+restrito; email via adaptador real com fetch simulado, confirmação
+HTTP, estado, grant/remove, preferências, histórico e revoke;
+Telegram via envio simulado e polling real em processo separado.
+Provas sintéticas em arquivos 0640 no diretório descartável 2750,
+grupo compartilhado exclusivamente para simulação (inclui poll);
+nenhuma prova/copias exportadas do container. Conta email worker
+fora do grupo deve falhar no socket. Não equivale à ACL definitiva.
+Não é servidor HTTP para Electron, nem valida app.js integral,
+login real, IPC, systemd, entrega real ou renovação. Próxima rodada
+laboratório interativo isolado acessível ao desktop. Não executado.
+Produção permanece bloqueada.
