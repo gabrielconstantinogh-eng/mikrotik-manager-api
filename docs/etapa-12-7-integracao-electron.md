@@ -98,3 +98,15 @@ UID por SO_PEERCRED; timeout não desfaz envio externo; nenhuma
 garantia de envio único após perda de resposta. Testar broker em
 processo separado com ACL real e provedores simulados antes de
 liberar produção. Não declarar integração operacional aprovada.
+
+## Primeira regressão agrupada do Lote A (2beecf7)
+VPS: NOTIFICATIONS 260/260 PASS, API PASS (8 skips), SYSTEMD PASS.
+POSTGRES FAIL 3 na fixture positiva de enrollment: parâmetro OUT
+status colide com coluna status em mkm_notify_enrollment_prepare.
+ACL negativa de enrollment passou antes da falha. Duração 1m23s.
+Correção da migration 059 ainda não implantada: qualificação de
+colunas nas consultas de cadastro/renovação e confirmação. Fixture
+positiva sequencia operações mutáveis em IF separados e verifica replay.
+Reexecutar apenas harness PostgreSQL descartável; sem alteração em
+JS ou units. Não criar migration de reparo para schema nunca implantado.
+Não declarar lote homologado até obter resultado real.

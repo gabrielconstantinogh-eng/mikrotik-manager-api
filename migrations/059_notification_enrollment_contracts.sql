@@ -23,7 +23,7 @@ BEGIN
  PERFORM pg_advisory_xact_lock(hashtextextended('mkm:notify:enrollment:'||p_actor::text,0));
  IF p_renew IS NOT NULL THEN
   IF NOT public.mkm_notify_api_lock(p_actor,p_session,p_renew) THEN RETURN QUERY SELECT 'unavailable'::text,NULL::text,0; RETURN; END IF;
-  SELECT * INTO r FROM public.notification_recipients WHERE id=p_renew AND channel=p_channel AND status='pending' AND destination_lookup=p_lookup;
+  SELECT nr.* INTO r FROM public.notification_recipients nr WHERE nr.id=p_renew AND nr.channel=p_channel AND nr.status='pending' AND nr.destination_lookup=p_lookup;
   IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM public.notification_recipient_proofs p WHERE p.recipient_id=p_renew AND p.consumed_at IS NULL AND p.expires_at<=clock_timestamp())
   THEN RETURN QUERY SELECT 'unavailable'::text,NULL::text,0; RETURN; END IF;
   rid:=p_renew;
@@ -31,9 +31,9 @@ BEGIN
   PERFORM 1 FROM public.user_sessions s JOIN public.users u ON u.id=s.user_id AND u.is_active
   WHERE s.id=p_session AND s.user_id=p_actor AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp() FOR SHARE OF s,u;
   IF NOT FOUND THEN RETURN QUERY SELECT 'unavailable'::text,NULL::text,0; RETURN; END IF;
-  IF EXISTS(SELECT 1 FROM public.notification_recipients WHERE user_id=p_actor AND channel=p_channel AND destination_lookup=p_lookup)
+  IF EXISTS(SELECT 1 FROM public.notification_recipients nr WHERE nr.user_id=p_actor AND nr.channel=p_channel AND nr.destination_lookup=p_lookup)
   THEN RETURN QUERY SELECT 'already_registered'::text,NULL::text,0; RETURN; END IF;
-  IF (SELECT count(*) FROM public.notification_recipients WHERE user_id=p_actor AND channel=p_channel AND status<>'revoked')>=10
+  IF (SELECT count(*) FROM public.notification_recipients nr WHERE nr.user_id=p_actor AND nr.channel=p_channel AND nr.status<>'revoked')>=10
   THEN RETURN QUERY SELECT 'limit'::text,NULL::text,0; RETURN; END IF;
  END IF;
  SELECT * INTO budget FROM public.mkm_notification_reserve(p_channel,'challenge',p_actor::text,p_lookup);
@@ -77,11 +77,11 @@ BEGIN
  at_time:=clock_timestamp();
  IF NOT FOUND OR proof.expires_at<=at_time OR proof.failed_attempts>=5 THEN RETURN QUERY SELECT 'not_verifiable'::text,0; RETURN; END IF;
  IF proof.challenge_hash<>p_hash THEN
-  UPDATE public.notification_recipient_proofs SET failed_attempts=LEAST(5,failed_attempts+1) WHERE recipient_id=p_recipient;
+  UPDATE public.notification_recipient_proofs p SET failed_attempts=LEAST(5,p.failed_attempts+1) WHERE p.recipient_id=p_recipient;
   RETURN QUERY SELECT 'not_verifiable'::text,0; RETURN;
  END IF;
- UPDATE public.notification_recipient_proofs SET consumed_at=at_time WHERE recipient_id=p_recipient;
- UPDATE public.notification_recipients SET status='verified',verified_at=at_time,enabled=false,updated_at=at_time WHERE id=p_recipient;
+ UPDATE public.notification_recipient_proofs p SET consumed_at=at_time WHERE p.recipient_id=p_recipient;
+ UPDATE public.notification_recipients nr SET status='verified',verified_at=at_time,enabled=false,updated_at=at_time WHERE nr.id=p_recipient;
  INSERT INTO public.audit_logs(actor_user_id,action,entity_type,entity_id,details)
  VALUES(p_actor,'notifications.recipient.verified','notification_recipient',p_recipient,'{}'::jsonb);
  RETURN QUERY SELECT 'verified'::text,0;
