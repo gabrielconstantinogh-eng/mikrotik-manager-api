@@ -180,6 +180,10 @@ echo '===== NOTIFICATION DIGEST MATERIALIZATION ====='
 sql mikrotik_manager < deploy/notifications/worker-materialization-grants.sql
 sql mikrotik_manager < tests/notifications/digestMaterialization.primary.postgres.sql
 
+echo '===== NOTIFICATION API READ CONTRACTS ====='
+{ printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/057_notification_api_read_contracts.sql; } | sql mikrotik_manager
+sql mikrotik_manager < tests/notifications/apiReadContracts.primary.postgres.sql
+
 # Explicit mappings for each technical OS account, including root enrollment.
 docker exec "$cid" sh -ec '
  while read -r map os role; do

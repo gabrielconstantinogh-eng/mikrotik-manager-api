@@ -85,6 +85,10 @@ app.decorate('authenticate', async function (request, reply) {
 
         await app.register(equipmentRoutes);
         await app.register(monitoringRoutes);
+        // Read-only notification UI contract; independently opt-in, no provider credentials.
+        if (process.env.MKM_NOTIFICATION_API_ENABLED === '1') {
+            await app.register(require('./modules/notifications/notificationReadRoutes'), { pool });
+        }
         await app.register(vpsRoutes, { pool });
         if (process.env.PROVISIONING_ENABLED === '1') {
             await app.register(provisioningRoutes, { pool });
