@@ -461,3 +461,39 @@ Verifica timestamp de ativação hub e PIDs lab ao final.
 Causa específica do cliente residual ainda não identificada após
 stop na execução anterior, portanto hipótese forte, não prova.
 Correção pendente de execução. Nenhum schema downgrade automático.
+
+### Instalação produtiva 038–060 — aprovada
+Operador confirmou revisão 5d05c4e, APPLY-PRIMARY-038-060-DISABLED,
+duração total 10s. Preflight com três conexões idle mikrotik_manager
+e uma mkm_primary_monitor_transport. Quiescência aprovada após
+parada controlada dos writers, sem terminar sessões à força.
+Backup fresco /root/mkm-backups/etapa12-production-cutover.YdTxNL,
+sete entradas SHA256 OK (runtime, dump, restore-list, globals,
+config e HBA/IDENT). Commit atômico 038→060 aprovado.
+Duas tentativas curl retornaram conexão recusada durante startup;
+health posterior aprovado. Runtime principal preservado.
+Sete roles NOLOGIN, regras peer instaladas e parsing/reload aprovado,
+conexões negativas verificadas. Sete units disabled/inactive,
+runtime definitivo /opt/mkm-notification-runtime instalado,
+marker ausente, captura desativada. Hub e PIDs do lab preservados
+pelas verificações do instalador. Marcadores:
+MKM_PRIMARY_INSTALL_PREFLIGHT_OK,
+MKM_PRIMARY_WRITERS_QUIESCED_OK,
+MKM_PRIMARY_FRESH_CUTOVER_BACKUP_OK,
+MKM_PRIMARY_ATOMIC_SCHEMA_060_OK,
+MKM_PRIMARY_ORIGINAL_RUNTIME_HEALTH_OK,
+MKM_PRIMARY_PEER_RULES_INSTALLED_NOLOGIN_OK,
+MKM_PRIMARY_TRANSPORT_HUB_LAB_OK,
+MKM_PRIMARY_SEVEN_DISABLED_UNITS_OK,
+MKM_PRIMARY_EXISTING_SERVICES_HEALTH_OK,
+MKM_STAGE12_PRIMARY_INFRASTRUCTURE_INSTALLED_OK.
+12.9.3 e 12.9.4 instaladas; teste positivo peer, group do broker,
+gates de código, integração runtime principal e Electron, ativação
+e regressão funcional permanecem pendentes. Health não equivale a
+regressão integral. Backup fresco local não é nova cópia externa;
+preservar cópia cifrada anterior e planejar atualização externa.
+Não repetir instalador 038→060. Não restaurar dump antigo
+automaticamente. RPO/RTO e recuperação integral em nova VPS não
+comprovados. Próximo lote: preparar integração de release principal,
+Electron e testes de autenticação peer, sem ativação de alertas
+até revisão e autorização.
