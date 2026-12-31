@@ -109,3 +109,43 @@ Não executar prepare/promote antigos: possuem pré-condições de outra
 etapa. Inventário ainda não executado; diagnóstico e comparação com
 requisitos ficam condicionados à saída do operador. Não prova backup
 recuperável, nem ACL efetiva de cada worker, nem capacidade de produção.
+
+### 12.9.1 — inventário concluído
+Evidência operador: cda5454, 25s, MKM_STAGE12_9_1_INVENTORY_OK,
+health HTTP 200. Ubuntu 24.04.5, kernel 6.8.0-155 x86_64, Node
+26.13.1, 1 vCPU, RAM 1967 MiB (1485 disponíveis), swap 327/1023
+MiB, disco 24 GiB disponíveis (35% utilizado), inodes 13%.
+Capacidade inicial plausível para um equipamento; medir CPU/RSS,
+swap ativa e latência após ativação, sem garantia de capacidade.
+API/monitor ativos via /opt/mkm-primary-runtime/src/{app,monitor}.js;
+runtime é symlink root:root, destino e revisão efetivos ainda não
+identificados. WorkingDirectory /opt/mikrotik-manager/api, checkout
+2d2fc92 limpo (branch feature/stage-12-notifications), .env 0600
+mikrotik-api. Não atualizar esse checkout nem symlink às cegas.
+Retenção timer ativo, serviço inativo entre execuções. Nginx, target,
+hub e transporte primary ativos; lab API/monitor ativos. Broker
+legado inativo; não presumir falha nem saúde do gateway primary.
+Saída systemctl parcialmente paginada; usar --no-pager nas próximas
+coletas. Não imprimir argv/env completos.
+PostgreSQL 16.16, main 5432, lab 55432, ambos online. DB principal
+52 MB, schema public e 33 tabelas sob mkm_primary_owner NOLOGIN.
+API role mikrotik_manager sem superuser/CREATEROLE/CREATEDB/BYPASSRLS;
+nenhuma associação retornada pelo filtro de membros. 38 migrations
+exatas 001–038; faltam 039–060. 1 usuário, 1 equipamento, 1 monitor
+habilitado; 5 conexões de 100 (inclui inventário). HBA/ident sem
+erros de parsing, 1 regra peer primary e 11 mapas primary; nenhum
+mapa/regra notification. Sem sete roles/contas OS notification,
+units, socket, arquivos de credenciais, marker ou tabela de captura.
+API OS account tem grupos suplementares primary no systemd;
+preservar na inclusão futura do grupo broker.
+Backups listados, mais recente 13/12/2026; não verificados nem
+comprovadamente recuperáveis. archive_mode=off: não presumir PITR.
+12.9.2 deve gerar backup atual consistente, preservar configurações,
+segredos e runtime com acesso restrito, verificar restore isolado
+sem acesso à rede, ensaiar somente 039–060 como owner e grants
+revisados, sem alterar DB principal ou lab permanente. Registrar
+destino real e hash/revisão do runtime, verificar integridade de
+dados e compatibilidade antes de propor cutover. Não presumir
+backup cifrado/offsite nem RPO/RTO acordados.
+12.9.1 aprovada no escopo de inventário; nenhuma alteração de
+produção, merge, migração ou instalação autorizada.
