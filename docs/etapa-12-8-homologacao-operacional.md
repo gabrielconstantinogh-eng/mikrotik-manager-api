@@ -86,3 +86,13 @@ não comprovada, nenhum segredo inspecionado. Adicionado diagnóstico
 sanitizado para formato e ERR, sem relaxar validação. Repetir somente
 preflight de provedores; não repetir PostgreSQL ou testes JS agora.
 Produção intacta. Validação externa permanece pendente.
+
+### Preflight externo — diagnóstico ampliado
+Revisão c980cbc: formato local passou e falha BREVO_SENDER_CHECK ocorreu
+após identidade Telegram e ausência de webhook. Operador autorizou IPv4
+no painel Brevo e repetiu, sem sucesso. Status HTTP ainda desconhecido.
+Diagnóstico agora mostra status numérico, código de vocabulário fechado
+e indicação categórica, sem mensagem original, token, chave ou endereço.
+Teste sintético cobre recusa e sanitização. Não alterar autorização IP
+nem relaxar preflight. Repetir apenas teste direcionado e preflight;
+contratos PostgreSQL e Telegram previamente aprovados. Sem deploy.
