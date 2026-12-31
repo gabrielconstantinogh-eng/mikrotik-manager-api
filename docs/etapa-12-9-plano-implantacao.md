@@ -246,3 +246,27 @@ A etapa ainda depende de execução e de preservação externa cifrada
 das chaves permanentes. Antes do cutover: backup atualizado com
 globals protegidos, teste de recuperação e RPO/RTO acordados.
 A parte B permanece explicitamente pendente até janela autorizada.
+
+### 12.9.3 A — identidades OS e credenciais aprovadas (31/12/2026)
+Evidência operador: revisão 0bc1b33, duração 1m07s. Preflight
+Telegram identidade e ausência de webhook, Brevo remetente ativo,
+sete contas OS sem login, seis credenciais permanentes root-only,
+sete configs desabilitadas, acesso direto negado à API e workers.
+MKM_NOTIFICATION_IDENTITY_PREFLIGHT_OK,
+MKM_NOTIFICATION_PROVIDER_PREFLIGHT_OK,
+MKM_NOTIFICATION_PERMANENT_CREDENTIALS_VALIDATED_OK,
+MKM_NOTIFICATION_SEVEN_OS_IDENTITIES_OK,
+MKM_NOTIFICATION_DIRECT_SECRET_ACCESS_DENIED_OK,
+MKM_NOTIFICATION_RUNTIME_GATES_CLOSED_OK,
+MKM_NOTIFICATION_EXISTING_SERVICES_UNCHANGED_OK,
+MKM_STAGE12_9_3_OS_CREDENTIALS_OK.
+Banco permanece na migration 038; roles PostgreSQL, grants, peer
+e acesso da API ao socket ainda pendentes (parte B, janela de cutover).
+Não houve instalação de units, restart ou envio de mensagens.
+Preflight de leitura não comprova exclusividade do polling nem envio
+com configuração definitiva. Não repetir provisionamento nem regenerar
+vault. Antes de ativar, preservar cópia cifrada externa das credenciais
+e testar recuperação; acordar RPO/RTO e novo backup de cutover.
+Próximo lote: preparar release/units e roteiro de cutover, mantendo
+serviços desabilitados; aplicação das migrations e alterações de
+ACL/HBA/IDENT somente com autorização explícita e backup verificado.
