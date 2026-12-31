@@ -337,3 +337,26 @@ efetivos) e instalação final permanecem pendentes de cutover autorizado.
 Próximo lote: backup externo cifrado e recuperação, RPO/RTO acordados,
 roteiro executável de cutover/rollback ensaiado e aprovação explícita.
 Não confundir sondas de credenciais com workers em produção.
+
+## Ensaio de cutover atômico e recuperação cifrada (candidato)
+Candidato 8559ae7 uiZuxV, manifesto verificado e HBA/IDENT sem drift.
+Novo backup lógico online e tar de runtime/config, incluindo as seis
+credenciais definitivas e candidato. Globals reais (inclusive hashes
+de senha) guardados apenas em área root-only e pacote cifrado GPG
+AES256 com senha independente fornecida no terminal; jamais importar
+globals reais no clone. Verificar decifração pelo hash do tar integral;
+cópia externa no Mint ainda depende do operador. Não enviar senha,
+arquivos ou dados pelo chat. Backup não é snapshot físico do cluster,
+não inclui bancos lab e não garante RPO 5min/RTO 30min. São metas,
+não resultados: sem PITR/backup frequente RPO 5min não é garantido.
+Gerador build-atomic-cutover.py exige ordem exata de 22 migrations e
+9 grants, remove exclusivamente delimitadores externos revisados,
+redefine role/search_path/timeouts entre arquivos, inclui ACL e
+ledger antes de commit. Não conecta ao DB. Ensaio restaura dump
+isolado; executa todos os passos e injeta erro antes do commit,
+confirma rollback de schema/roles e hashes/seq originais, depois
+executa commit e valida novamente. Nenhuma mudança produtiva.
+Atenção: transação única mantém locks até commit; janela futura
+deve suspender writers identificados, obter backup de corte,
+e medir recuperação. Não automatizar downgrade ou restore
+destrutivo sobre dados novos. A preparação não autoriza cutover.
