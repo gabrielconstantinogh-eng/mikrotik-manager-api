@@ -190,3 +190,33 @@ ensaio. Nenhum novo dump ou tar no modo retomada. Revalida estado
 principal e compara PIDs/link desde o início da retomada. Cursor de
 consulta negativa API ajustado para 0 (NULL ocultava qualquer linha).
 Ainda não homologado; backup existente não constitui restore aprovado.
+
+### 12.9.2 — ensaio aprovado (31/12/2026)
+Evidência fornecida pelo operador: revisão 411ff1a, duração 21s.
+Backup original cb7e33e reaproveitado, manifesto SHA256 8/8 válido,
+normalização de roles aprovada, restore com ownership/ACL concluído.
+Migrations 039–060 (22/22) aplicadas exclusivamente no clone isolado.
+Ledger final 001–060 exato; hashes das 32 tabelas originais (excluído
+ledger) e estados das sequências iguais antes/depois. ACL/RLS,
+sete roles NOLOGIN, captura desabilitada e filas vazias confirmadas.
+Produção manteve 38 migrations, ausência de roles notification,
+PIDs API/monitor e destino runtime inalterados desde início do ensaio,
+timer ativo e health HTTP 200. Clone removido.
+Marcadores confirmados: MKM_PRIMARY_BACKUP_REUSED_OK,
+MKM_PRIMARY_CLONE_ROLES_NORMALIZED_OK, MKM_PRIMARY_BACKUP_RESTORED_OK,
+MKM_PRIMARY_MIGRATIONS_039_060_OK, MKM_PRIMARY_EXISTING_DATA_UNCHANGED_OK,
+MKM_PRIMARY_NOTIFICATION_ACL_CLONE_OK, MKM_PRIMARY_CAPTURE_DISABLED_OK,
+MKM_PRIMARY_PRODUCTION_UNCHANGED_OK, MKM_PRIMARY_CLONE_REMOVED_OK,
+MKM_STAGE12_9_2_REHEARSAL_OK.
+Backup local protegido /root/mkm-backups/etapa12-preimplantacao.TZeP4C,
+ensaio rehearsal.yX3eMi. Não publicar arquivos ou conteúdos.
+Conclusão no escopo de backup lógico e atualização do clone. Não
+constitui restore completo de cluster, teste de recuperação de
+credenciais/arquivos de configuração, backup cifrado externo,
+validação HTTP do app completo ou autorização de cutover.
+Antes do cutover: novo backup consistente com janela de mudança,
+preservar globals/credenciais de forma protegida, recuperação
+verificada e RPO/RTO definidos com operador. Próxima etapa 12.9.3:
+preparar provisionamento das sete identidades, grants/peer e seis
+arquivos de credenciais; manter gates fechados e evitar qualquer
+alteração de schema ou ativação sem revisão e autorização explícita.
