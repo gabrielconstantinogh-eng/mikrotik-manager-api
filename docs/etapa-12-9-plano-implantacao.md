@@ -176,3 +176,17 @@ mantém backup root-only para recuperação futura. Não toca cluster lab
 dados sensíveis em erros; enviar apenas marcadores/linha, não arquivos.
 Execução pendente; não autoriza aplicação real. Backup novo no cutover
 continua obrigatório, pois produção segue recebendo dados.
+
+### 12.9.2 — retomada do primeiro ensaio
+Operador confirmou manifesto 8/8 e MKM_PRIMARY_BACKUP_CREATED_OK
+em cb7e33e. Falha linha 116 na criação das roles do clone, antes
+ do restore e migrations; log ERROR syntax error at or near "f".
+Causa identificada no gerador: format %s de boolean retorna t/f,
+mas GRANT WITH ADMIN/INHERIT/SET exige TRUE/FALSE. Corrigido gerador
+para novos backups; retomada valida pasta e manifesto original,
+normaliza somente os tokens booleanos em cópia de SQL com gramática
+restrita, mantém arquivos originais e cria subdiretório protegido de
+ensaio. Nenhum novo dump ou tar no modo retomada. Revalida estado
+principal e compara PIDs/link desde o início da retomada. Cursor de
+consulta negativa API ajustado para 0 (NULL ocultava qualquer linha).
+Ainda não homologado; backup existente não constitui restore aprovado.

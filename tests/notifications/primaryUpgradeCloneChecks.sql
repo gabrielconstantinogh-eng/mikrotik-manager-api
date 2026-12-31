@@ -34,7 +34,7 @@ SET LOCAL ROLE mikrotik_manager;
 -- Actual restricted API SQL access; invalid session must fail closed.
 SELECT count(*) FROM public.equipments;
 DO $api$ BEGIN
- IF EXISTS(SELECT 1 FROM public.mkm_notify_api_recipients(9223372036854775807,9223372036854775807,NULL,1)) THEN RAISE EXCEPTION 'Invalid session returned recipients'; END IF;
+ IF EXISTS(SELECT 1 FROM public.mkm_notify_api_recipients(9223372036854775807,9223372036854775807,0,1)) THEN RAISE EXCEPTION 'Invalid session returned recipients'; END IF;
 END $api$;
 RESET ROLE;
 ROLLBACK;
