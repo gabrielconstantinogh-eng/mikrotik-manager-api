@@ -149,3 +149,30 @@ dados e compatibilidade antes de propor cutover. Não presumir
 backup cifrado/offsite nem RPO/RTO acordados.
 12.9.1 aprovada no escopo de inventário; nenhuma alteração de
 produção, merge, migração ou instalação autorizada.
+
+## 12.9.2 — backup e ensaio candidato
+Script deploy/notifications/backup-rehearse-primary.sh: executa apenas
+no checkout limpo de homologação. Exige base 001–038, owner esperado,
+serviços ativos, health 200, margem de disco 5 GiB no backup e Docker.
+Backup online lógico custom format com ownership/ACL e CREATE DATABASE,
+arquivo tar do runtime resolvido, symlink, .env e configurações atuais,
+manifesto SHA256. Pasta root 0700, arquivos 0600; conteúdo sensível
+NÃO deve ser compartilhado. Não é backup cifrado/offsite nem recuperação
+completa de cluster: roles para clone sem senhas/login/settings originais.
+Preservar separadamente backup cifrado externo e definir RPO/RTO antes
+do cutover. Dump consistente no seu snapshot; arquivos de configuração
+não são snapshot atômico com DB. Não suspende writers.
+Restore em PostgreSQL 16 Docker network none, sem binds/portas, limites
+512 MiB e 0,60 CPU; preserva owner e ACL, recria roles sem login.
+Aplica 039–060 como mkm_primary_owner, grants DBA intercalados na mesma
+ordem homologada. Compara hashes de todas as 32 tabelas anteriores
+(exceto ledger) e estado das sequências antes/depois no clone, sem
+imprimir dados. Verifica ledger exato, RLS, roles NOLOGIN, capture=false,
+filas vazias e contrato SQL API restrito. Não equivale a teste HTTP do
+app completo, nem a comparação com snapshot independente do host.
+Confirma schema/roles/PIDs/link/health originais ao final, remove clone,
+mantém backup root-only para recuperação futura. Não toca cluster lab
+55432, não inicia workers nem envia alertas. Logs locais podem conter
+dados sensíveis em erros; enviar apenas marcadores/linha, não arquivos.
+Execução pendente; não autoriza aplicação real. Backup novo no cutover
+continua obrigatório, pois produção segue recebendo dados.
