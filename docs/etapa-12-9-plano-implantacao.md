@@ -317,3 +317,23 @@ com código atualizado, reaproveita dependências do anterior apenas
 após comparar lockfile e árvore com checkout; preserva stage anterior
 sem manifesto completo. Reexecutar sete sondas e preflights.
 Não instala serviços ou altera banco. Ainda pendente de homologação.
+
+### 12.9.3 B / 12.9.4 — preparação homologada
+Evidência fornecida pelo operador: revisão 8559ae7, duração 10s.
+runtimeCredentials.test.js 4/4, zero falhas/skips, 127,399588 ms.
+Reuso de dependências aprovado após comparação; release e plano SQL
+(22 migrations e nove fragments DBA), peer e sete units verificadas.
+Sete sondas transitórias com identidades reais PASS: publisher,
+telegram, telegram-poll, email, digest, maintenance, enrollment.
+MKM_NOTIFICATION_REAL_SYSTEMD_CREDENTIALS_OK,
+MKM_NOTIFICATION_PRODUCTION_UNCHANGED_OK,
+MKM_STAGE12_9_3B_12_9_4_PREPARATION_OK.
+Candidato de referência /opt/mkm-notification-stage.uiZuxV,
+manifesto plan/SHA256SUMS criado; verificar antes de qualquer uso.
+ACL exclusiva real aceita, arquivos 0440 comuns e symlinks rejeitados.
+Não houve envio, conexão peer produtiva, alteração do schema, instalação
+das units definitivas ou abertura de gates. Parte B (roles/grants/peer
+efetivos) e instalação final permanecem pendentes de cutover autorizado.
+Próximo lote: backup externo cifrado e recuperação, RPO/RTO acordados,
+roteiro executável de cutover/rollback ensaiado e aprovação explícita.
+Não confundir sondas de credenciais com workers em produção.
