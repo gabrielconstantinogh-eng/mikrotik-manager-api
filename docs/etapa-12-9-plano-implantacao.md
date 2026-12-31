@@ -518,3 +518,20 @@ Release técnico antigo permanece por decisão de isolamento; não
 afirmar atualização integral de todos os serviços técnicos.
 Nenhuma mudança de credenciais, SQL DDL, configuração peer,
 env de produção ou ativação. Script ainda não homologado.
+
+## 12.9.5 C — homologação peer produtiva temporária (candidato)
+test-primary-peer.sh TEST-PRIMARY-PEER-TEMPORARY verifica HBA/IDENT
+instalados byte a byte contra candidato uiZuxV, ledger 060, sete
+roles NOLOGIN sem senha/membership e gates fechados. Uma role de
+cada vez LOGIN temporário, sessão real via runuser/psql Unix,
+identidade/DB/porta/ACL, nega acesso a password_hash e settings,
+matriz dos outros seis UIDs e API, DB postgres e TCP IPv4/IPv6.
+IPv6 sem listener é distinguido de rejeição explícita HBA.
+Volta NOLOGIN e confirma negação, ausência de sessões e estado
+original. Nenhum worker, provider ou alteração de dados.
+Unit transitória root com timeout, trap e ExecStopPost idempotente
+para fechar role registrada antes de ALTER; logs root-only.
+Falha de host/DB durante cleanup ainda pode deixar LOGIN temporário;
+não alegar garantia contra crash, revisar journal pending-role e
+NOLOGIN antes de prosseguir se falhar. Não altera HBA/IDENT,
+grupos ou flags. Testes ainda não executados; agrupar com B/D/E.
