@@ -25,6 +25,11 @@ run_enrollment_integration_lab(){
  INSERT INTO public.equipments(id,name,host,username) OVERRIDING SYSTEM VALUE VALUES(930001,'enrollment-lab','192.0.2.95','fixture');
  INSERT INTO public.monitoring_settings(equipment_id,enabled,password_ciphertext,password_nonce,password_auth_tag) VALUES(930001,true,decode('01','hex'),decode(repeat('11',12),'hex'),decode(repeat('22',16),'hex'));
 SQL
+ if [[ "${MKM_NOTIFICATION_LIVE_LAB:-0}" = 1 ]]; then
+  source deploy/notifications/run-live-provider.inc.sh
+  run_live_provider_lab
+  return
+ fi
  docker exec -d -e LD_LIBRARY_PATH=/opt/mkm-lab-native -u mkm_notify_enroll "$cid" sh -c 'umask 027; exec /usr/local/bin/mkm-lab-node /opt/mkm-process-lab/tests/notifications/helpers/enrollmentIntegrationLab.js broker >/tmp/mkm-enrollment-integration/broker.log 2>&1'
  for i in {1..25};do
   if docker exec "$cid" test -S "$d/broker.sock" && docker exec "$cid" grep -q MKM_ENROLLMENT_BROKER_READY "$d/broker.log";then ready=1;break;fi

@@ -8,7 +8,14 @@ test ! -e .env
 test -z "$(git status --porcelain)"
 docker image inspect postgres:16 >/dev/null
 cid=''
-cleanup(){ if [[ -n "$cid" ]]; then docker rm -f -v "$cid" >/dev/null; fi; }
+live_dir=''
+live_pid=''
+cleanup(){
+ if [[ -n "$live_pid" ]];then kill "$live_pid" 2>/dev/null || true;fi
+ if [[ -n "$cid" ]]; then docker rm -f -v "$cid" >/dev/null || true; fi
+ if [[ -n "$live_pid" ]];then wait "$live_pid" 2>/dev/null || true;fi
+ if [[ -n "$live_dir" ]];then rm -rf -- "$live_dir";fi
+}
 trap cleanup EXIT
 # Report the failing source location without printing commands or secrets.
 trap 'rc=$?; printf "LAB FAILED: %s:%s (exit %s)\\n" "${BASH_SOURCE[0]}" "$LINENO" "$rc" >&2' ERR

@@ -114,3 +114,21 @@ recebimento de email, resposta /start real nem ausência de outro poller.
 12.8.4: contratos JS e SQL aprovados anteriormente, teste real pendente.
 Próximo: laboratório integrado com broker e polling reais, papéis restritos,
 credenciais protegidas, sem alterações de produção. Gates permanecem fechados.
+
+## 12.8.4/5 — laboratório integrado real candidato
+Container network none, sem portas publicadas ou mounts do host.
+Host usa credenciais temporárias 0600 e clients reais; sete processos
+com papéis peer restritos comunicam-se via docker exec stdio.
+Pareamento privado com nonce aleatório (3 minutos) autoriza um único chat
+sem consultar Chat ID externo. Depois /start normal passa pelo poll real
+e responde com identificador; confirmação segue broker existente.
+Relay permite métodos fixos por papel, um e-mail explicitamente informado,
+um chat pareado, no máximo 30 tentativas de envio por execução.
+Outras atualizações Telegram reduzidas ao ID, sem conteúdo pessoal.
+API e Electron continuam com contratos existentes. Incidente sintético
+e recuperação são inseridos apenas na base descartável após os dois
+destinatários verificados/habilitados; exige entrega registrada nos
+dois canais. Aceitação não comprova recebimento; operador confirma.
+Digest e manutenção iniciados, mas digest diário não forçado neste teste.
+Sem implantação systemd real ou alteração dos gates. Implementação e
+testes direcionados pendentes de execução na VPS.
