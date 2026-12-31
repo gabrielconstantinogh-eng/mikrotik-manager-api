@@ -76,6 +76,12 @@ test "$(scalar 'SELECT count(*) FROM pg_ident_file_mappings WHERE error IS NOT N
 health(){ test "$(curl --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/health)" = 200; }
 for u in mikrotik-api.service mikrotik-monitor.service mikrotik-retention.timer;do systemctl is-active --quiet "$u";done
 health
+transport=mkm-primary-monitor-transport.service
+test "$(systemctl show "$transport" -p User --value)" = mkm_primary_monitor_transport
+systemctl is-active --quiet "$transport"
+systemctl is-active --quiet mkm-primary-hub.service
+hub_before="$(systemctl show mkm-primary-hub.service -p ActiveEnterTimestampMonotonic --value)"
+lab_before="$(systemctl show mkm-lab-api.service mkm-lab-monitor.service -p MainPID --value)"
 oldruntime="$(readlink -e /opt/mkm-primary-runtime)"
 test -L /opt/mkm-primary-runtime
 [[ "$oldruntime" =~ ^/opt/mkm-primary-[A-Za-z0-9._-]+$ ]]
@@ -121,12 +127,20 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 phase=stopping
 systemctl stop mikrotik-retention.timer mikrotik-retention.service mikrotik-api.service mikrotik-monitor.service
-for u in mikrotik-retention.timer mikrotik-retention.service mikrotik-api.service mikrotik-monitor.service;do
+systemctl stop "$transport"
+for u in mikrotik-retention.timer mikrotik-retention.service mikrotik-api.service mikrotik-monitor.service "$transport";do
  test "$(systemctl show "$u" -p ActiveState --value)" = inactive
 done
 phase=precommit
-# No terminate_backend, no change to lab or technical services.
-test "$(scalar "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_type='client backend'")" = 0
+# No terminate_backend. Other primary clients remain a hard blocker.
+# Stop only the known transport; never stop its BindsTo hub or target.
+residual="$(scalar "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_type='client backend'")"
+if [[ "$residual" != 0 ]];then
+ sql -c "SELECT usename,backend_type,state,count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() GROUP BY 1,2,3 ORDER BY 1,2,3"
+ echo MKM_PRIMARY_RESIDUAL_CONNECTIONS_BLOCKED >&2
+ exit 1
+fi
+echo MKM_PRIMARY_WRITERS_QUIESCED_OK
 printf '%s\n' "$oldruntime" > "$backup/old-runtime.txt"
 runuser -u postgres -- env -i PATH=/usr/bin:/bin PGOPTIONS='-c default_transaction_read_only=on -c lock_timeout=2000' pg_dump -w -h /run/postgresql -p 5432 -Fc --create --lock-wait-timeout=5s mikrotik_manager > "$backup/mikrotik_manager.dump"
 pg_restore --list "$backup/mikrotik_manager.dump" > "$backup/restore-list.txt"
@@ -147,6 +161,7 @@ sql < "$plan/clone-checks.sql" > "$backup/post-commit-acl.log" 2>&1
 echo MKM_PRIMARY_ATOMIC_SCHEMA_060_OK
 # Restart original runtime with capture off. Compatibility is checked,
 # not assumed; failure stops the installer and requires review.
+systemctl start "$transport"
 systemctl start mikrotik-api.service mikrotik-monitor.service
 ready=0
 for i in {1..30};do if health;then ready=1;break;fi;sleep 1;done
@@ -205,6 +220,11 @@ test "$(readlink -e /opt/mkm-primary-runtime)" = "$oldruntime"
 health
 systemctl is-active --quiet mikrotik-monitor.service
 systemctl is-active --quiet mikrotik-retention.timer
+systemctl is-active --quiet "$transport"
+systemctl is-active --quiet mkm-primary-hub.service
+test "$(systemctl show mkm-primary-hub.service -p ActiveEnterTimestampMonotonic --value)" = "$hub_before"
+test "$(systemctl show mkm-lab-api.service mkm-lab-monitor.service -p MainPID --value)" = "$lab_before"
+echo MKM_PRIMARY_TRANSPORT_HUB_LAB_OK
 phase=finished
 echo MKM_PRIMARY_SEVEN_DISABLED_UNITS_OK
 echo MKM_PRIMARY_EXISTING_SERVICES_HEALTH_OK

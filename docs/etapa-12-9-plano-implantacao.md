@@ -442,3 +442,22 @@ ensaio etapa12-atomic.rugOEr. Backup fresco obrigatório; roles
 NOLOGIN, captura off, units disabled e runtime principal preservado.
 Preflight não equivale à homologação do modo APPLY; recuperação
 após commit não automatizada e RPO/RTO ainda não comprovados.
+
+### Interrupção precommit e correção do transporte
+Operador em 6fcc4ef: preflight aprovado; quatro conexões idle API
+e uma mkm_primary_monitor_transport. Linha 129 bloqueou cliente
+residual após stop API/monitor/retention, antes do backup fresco e
+SQL. MKM_PRIMARY_ORIGINAL_SCHEMA_CONFIRMED; tentativa de restart
+original, health não comprovado nessa saída. Diretório gOyJl6
+não é backup de corte válido. Revisão do gerador de units e script
+monitor-transport confirma pool próprio no banco primary.
+Novo instalador exige identidade do transporte, serviço ativo e
+hub ativo; para apenas mkm-primary-monitor-transport.service após
+API/monitor/retention, sem parar hub/target/WireGuard/lab. Reinicia
+transporte antes de API/monitor; recuperação precommit verifica
+health e atividade. Outros clientes residuais continuam bloqueando
+e são relatados apenas por role/state/count; não matar sessões.
+Verifica timestamp de ativação hub e PIDs lab ao final.
+Causa específica do cliente residual ainda não identificada após
+stop na execução anterior, portanto hipótese forte, não prova.
+Correção pendente de execução. Nenhum schema downgrade automático.
