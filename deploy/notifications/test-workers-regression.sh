@@ -31,6 +31,9 @@ run POSTGRES env MKM_NOTIFICATION_PROCESS_LAB=0 bash deploy/stable/test-primary-
 if [[ "${MKM_NOTIFICATION_PROCESS_LAB:-0}" = 1 ]]; then
  run PROCESS_LAB env MKM_NOTIFICATION_PROCESS_LAB=1 bash deploy/stable/test-primary-database-security.sh
 fi
+if [[ "${MKM_NOTIFICATION_RELAY_SHUTDOWN_LAB:-0}" = 1 ]]; then
+ run RELAY_SHUTDOWN env MKM_NOTIFICATION_PROCESS_LAB=1 MKM_NOTIFICATION_ENROLLMENT_LAB=1 MKM_NOTIFICATION_INTERACTIVE_LAB=0 MKM_NOTIFICATION_LIVE_LAB=0 MKM_NOTIFICATION_RELAY_SHUTDOWN_LAB=1 bash deploy/stable/test-primary-database-security.sh
+fi
 mkdir "$logs/units"
 for unit in deploy/notifications/*.service; do
  sed -e 's|^WorkingDirectory=.*|WorkingDirectory=/tmp|' \

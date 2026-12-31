@@ -92,5 +92,9 @@ run_live_provider_lab(){
  done
  echo 'Confira o recebimento real e os históricos no Electron. ENTER encerra o laboratório.'
  read -r
+ # Drain the relay and verify all seven child exits BEFORE container removal.
+ kill -TERM "$live_pid"
+ wait "$live_pid"
+ live_pid=''
  echo MKM_LIVE_INTEGRATED_ALERTS_OK
 }

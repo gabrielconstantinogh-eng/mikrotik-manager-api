@@ -25,6 +25,11 @@ run_enrollment_integration_lab(){
  INSERT INTO public.equipments(id,name,host,username) OVERRIDING SYSTEM VALUE VALUES(930001,'enrollment-lab','192.0.2.95','fixture');
  INSERT INTO public.monitoring_settings(equipment_id,enabled,password_ciphertext,password_nonce,password_auth_tag) VALUES(930001,true,decode('01','hex'),decode(repeat('11',12),'hex'),decode(repeat('22',16),'hex'));
 SQL
+ if [[ "${MKM_NOTIFICATION_RELAY_SHUTDOWN_LAB:-0}" = 1 ]]; then
+  test "${MKM_NOTIFICATION_LIVE_LAB:-0}" = 0
+  node tests/notifications/helpers/liveRelayShutdownLab.js "$cid"
+  return
+ fi
  if [[ "${MKM_NOTIFICATION_LIVE_LAB:-0}" = 1 ]]; then
   source deploy/notifications/run-live-provider.inc.sh
   run_live_provider_lab

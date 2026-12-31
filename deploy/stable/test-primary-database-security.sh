@@ -12,8 +12,8 @@ live_dir=''
 live_pid=''
 cleanup(){
  if [[ -n "$live_pid" ]];then kill "$live_pid" 2>/dev/null || true;fi
- if [[ -n "$cid" ]]; then docker rm -f -v "$cid" >/dev/null || true; fi
  if [[ -n "$live_pid" ]];then wait "$live_pid" 2>/dev/null || true;fi
+ if [[ -n "$cid" ]]; then docker rm -f -v "$cid" >/dev/null || true; fi
  if [[ -n "$live_dir" ]];then rm -rf -- "$live_dir";fi
 }
 trap cleanup EXIT
