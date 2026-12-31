@@ -406,3 +406,25 @@ comprova RPO/RTO. Backup fresco na janela de mudança segue necessário.
 Próximo lote: implementar e revisar instalação produtiva controlada
 com gates fechados, sem substituir runtime principal, sem ativar
 workers, com critérios de interrupção e recuperação após commit.
+
+## Instalador produtivo 038–060 (candidato)
+install-primary-infrastructure.sh CHECK faz apenas preflight, verifica
+manifestos, SQL idêntico ao ensaio, credenciais idênticas às da cópia
+externa, HBA/IDENT sem drift, serviços e ledger. Relata contagens de
+conexões sem SQL ou segredos. APPLY-PRIMARY-038-060-DISABLED é modo
+separado, exige autorização de janela; não executar até CHECK aprovado.
+Para API/monitor/retention; qualquer cliente residual no DB principal
+bloqueia sem matar conexões nem parar serviços técnicos/lab. Backup
+fresco root-only com globals, runtime/config e dump; não é snapshot
+atômico de todos os serviços nem cópia externa fresca. Reusa SQL
+atômico ensaiado, verifica ACL, reinicia runtime anterior e verifica
+health; compatibilidade funcional ampla ainda requer homologação.
+Instala HBA/IDENT com roles NOLOGIN, valida parsing/reload e nega
+conexão das sete identidades; teste peer positivo fica para LOGIN
+controlado na ativação, não presumir sucesso agora. Instala runtime
+e sete units sem enable/start, sem grupo broker, sem marker, captura
+off. Antes do commit, falha tenta recuperar serviços originais apenas
+se ledger 038 e ausência de roles forem confirmados. Após commit,
+não restaura dump, não remove schema/roles automaticamente; preserva
+estado e logs e exige revisão. Falha parcial na configuração ou units
+não é rollback automático. RPO/RTO e DR integral não comprovados.
