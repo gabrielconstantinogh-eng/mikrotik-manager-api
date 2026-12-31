@@ -35,6 +35,7 @@ test -x "$nodebin"
 start_probe(){
  local mode="$1" scenario="$2" u="$tag-$1-$2.service" line
  local template="deploy/notifications/mikrotik-notification-$mode.service"
+ if [[ "$mode" = enrollment ]]; then template=deploy/notifications/mikrotik-enrollment-broker.service; fi
  local -a props=()
  while IFS= read -r line; do
   case "$line" in
@@ -53,10 +54,10 @@ start_probe(){
   --setenv=PGPASSWORD=synthetic --setenv=JWT_SECRET=synthetic \
   "${props[@]}" "$nodebin" "$lab/probe.js" "$mode" "$scenario"
 }
-for mode in publisher telegram telegram-poll email digest maintenance; do
+for mode in publisher telegram telegram-poll email digest maintenance enrollment; do
  start_probe "$mode" normal
 done
-for mode in publisher telegram telegram-poll email digest maintenance; do
+for mode in publisher telegram telegram-poll email digest maintenance enrollment; do
  u="$tag-$mode-normal.service"
  ok=0
  for i in {1..20}; do

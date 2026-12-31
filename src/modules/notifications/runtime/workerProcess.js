@@ -2,6 +2,7 @@
 const {runtimePlan,ROLES}=require('./runtimePlan');
 const {loadRuntimeCredentials}=require('./runtimeCredentials');
 const {composeWorker}=require('./workerComposition');
+const {createEquipmentScope}=require('./equipmentScope');
 const {createWorkerReporter}=require('./workerObservability');
 // Explicit release gate, NOT an environment override. No production scope
 // contract yet. Keep every mode blocked until reviewed integrated ACL tests.
@@ -24,7 +25,7 @@ async function runWorkerProcess({mode,enabled='0',directory,identity,signal,
   const row=identityResult.rows?.[0];
   if(row?.role!==ROLES[mode]||row.database!=='mikrotik_manager'||row.local_socket!==true)
    return {status:'identity_mismatch',exitCode:78};
-  const worker=composeWorker({mode,enabled,pool,credentials,scope,report:reporter.report});
+  const worker=composeWorker({mode,enabled,pool,credentials,scope:scope??(['publisher','telegram','email','digest'].includes(mode)?createEquipmentScope(mode):undefined),report:reporter.report});
   const result=await worker.run({signal});
   return {status:result.status,exitCode:result.status==='identity_mismatch'?78:0};
  }finally{reporter.flush();await pool.end();}
