@@ -96,3 +96,21 @@ e indicação categórica, sem mensagem original, token, chave ou endereço.
 Teste sintético cobre recusa e sanitização. Não alterar autorização IP
 nem relaxar preflight. Repetir apenas teste direcionado e preflight;
 contratos PostgreSQL e Telegram previamente aprovados. Sem deploy.
+
+### 12.8.3 — preflight externo aprovado
+Operador confirmou em revisão fc57a09 (30/12/2026):
+- Teste direcionado providerPreflight: 1/1, zero falhas.
+- Chave anterior: HTTP 403 permission_denied; causa específica não comprovada.
+- Nova chave dedicada: HTTP 401 unauthorized, IP_RESTRICTION.
+- VPS com saída IPv4 e IPv6 públicas; autorização adicional do IPv6 no Brevo resolveu o bloqueio observado.
+- MKM_PROVIDER_INPUT_FORMAT_OK, MKM_TELEGRAM_IDENTITY_OK,
+  MKM_TELEGRAM_NO_WEBHOOK_OK, MKM_BREVO_ACTIVE_SENDER_OK,
+  MKM_NOTIFICATION_PROVIDER_PREFLIGHT_OK.
+- Bot validado: @MikrotikManagerAlertsBot.
+Proteção IP mantida; nenhum segredo registrado. Para provisionamento futuro,
+verificar endereços de saída IPv4/IPv6 efetivos e autorização do provedor.
+Preflight somente leitura aprovado; não comprova envio com a nova chave,
+recebimento de email, resposta /start real nem ausência de outro poller.
+12.8.4: contratos JS e SQL aprovados anteriormente, teste real pendente.
+Próximo: laboratório integrado com broker e polling reais, papéis restritos,
+credenciais protegidas, sem alterações de produção. Gates permanecem fechados.
