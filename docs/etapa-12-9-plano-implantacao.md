@@ -360,3 +360,35 @@ Atenção: transação única mantém locks até commit; janela futura
 deve suspender writers identificados, obter backup de corte,
 e medir recuperação. Não automatizar downgrade ou restore
 destrutivo sobre dados novos. A preparação não autoriza cutover.
+
+### Ensaio de cutover atômico — aprovado
+Evidência do operador: revisão 10037e4, duração total 2m03s.
+Candidato uiZuxV verificado; manifesto original 8/8, backup lógico
+atualizado e pacote GPG AES256.CFB gerado e conferido por decifração
+e hash do tar integral. Restore isolado aprovado.
+Falha proposital após os 31 passos e validação antes de COMMIT
+atingida: rollback confirmou ledger 038, ausência das roles
+notification e tabela de controle, hashes de 32 tabelas e estados
+das sequências preservados. Segundo ensaio COMMIT aprovado: ledger
+001–060, 22 migrations e nove grants, integridade, ACL e captura off.
+Produção preservada e clone removido.
+Marcadores MKM_CUTOVER_CANDIDATE_VERIFIED_OK,
+MKM_CUTOVER_ENCRYPTED_BACKUP_VERIFIED_OK,
+MKM_CUTOVER_ATOMIC_ROLLBACK_OK,
+MKM_PRIMARY_MIGRATIONS_039_060_OK,
+MKM_PRIMARY_EXISTING_DATA_UNCHANGED_OK,
+MKM_PRIMARY_NOTIFICATION_ACL_CLONE_OK,
+MKM_PRIMARY_CAPTURE_DISABLED_OK,
+MKM_PRIMARY_PRODUCTION_UNCHANGED_OK,
+MKM_PRIMARY_CLONE_REMOVED_OK,
+MKM_STAGE12_ATOMIC_CUTOVER_REHEARSAL_OK.
+Backup root-only /root/mkm-backups/etapa12-atomic.rugOEr.
+Transferir apenas recovery.tar.gpg e recovery.tar.gpg.sha256 ao Mint,
+via SSH autenticado, verificar checksum e decifração sem extrair
+conteúdo. Não compartilhar segredo ou arquivo no chat. Cópia externa
+ainda não comprovada. Ensaio não comprova restore integral de globals
+ou configuração em nova VPS, RPO/RTO de desastre ou rollback após
+COMMIT produtivo. Backup fresco na janela de corte obrigatório.
+Próximo passo: confirmar cópia externa; preparar e revisar script
+de instalação com gates fechados, isolamento peer, preservação do
+runtime principal e recuperação não destrutiva após commit.
