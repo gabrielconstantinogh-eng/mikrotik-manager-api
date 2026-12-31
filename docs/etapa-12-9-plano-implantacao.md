@@ -91,3 +91,21 @@ Inventário real (somente leitura), relatório de lacunas, scripts específicos
 de implantação/rollback revisados e ensaiados, decisão explícita de release,
 verificação dos serviços definitivos. Este documento não é um script
 executável e não afirma aprovação para produção.
+
+## 12.9.1 — inventário inicial
+GitHub consultado: API main 151e49e (migrations até 038), feature
+c392dbf; Electron main e15dcce, feature f8ac499. Branch não prova
+versão em execução: cutover anterior separou checkout/.env e release
+via ExecStart/drop-in. Não presumir que o checkout atual seja runtime.
+Regressão final 12.8.6 aprovada conforme documento de homologação.
+Script deploy/notifications/inventory-primary.sh somente leitura,
+executado no checkout de regressão, consulta systemd/proc apenas
+metadados e entrypoint JS filtrado, recursos, owners/roles, migrations,
+resumo HBA/ident, metadados de credenciais e backup, health local.
+PostgreSQL fixo socket/5432/mikrotik_manager com BEGIN READ ONLY,
+timeout curto e ambiente limpo. Nenhum dump, conteúdo .env, chave,
+token, hashes de senha, endereço de equipamento ou usuário de app.
+Não executar prepare/promote antigos: possuem pré-condições de outra
+etapa. Inventário ainda não executado; diagnóstico e comparação com
+requisitos ficam condicionados à saída do operador. Não prova backup
+recuperável, nem ACL efetiva de cada worker, nem capacidade de produção.
