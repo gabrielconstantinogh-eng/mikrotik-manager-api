@@ -171,3 +171,22 @@ não falha de entrega, mas encerramento limpo individual ainda não provado.
 12.8.6: revisar teardown, evidências e regressão final; resumo diário não
 forçado nesta rodada (há homologações anteriores). Runtime systemd real,
 gates e implantação de produção permanecem pendentes. Sem merge/deploy.
+
+## 12.8.6 — fechamento candidato
+Revisão c92a17c: teardown anterior removia container sem aguardar relay.
+Protocolo stop explícito independente da espera RPC, drena requisição
+em andamento, não inicia novas chamadas, espera pool.end e saída de cada
+um dos sete filhos (marcador stopped + exit 0), timeout 45s e falha fechada.
+Script aguarda host antes da remoção do container; API interativa ainda
+é encerrada pela remoção, não faz parte dos sete filhos do relay.
+Testes unitários cobrem stop com RPC pendente, saídas e timeout.
+Novo RELAY_SHUTDOWN usa mesmos processos/roles/docker stdio, providers
+simulados, sem credenciais, e exercita stop durante getUpdates.
+Regressão final proposta: MKM_NOTIFICATION_RELAY_SHUTDOWN_LAB=1
+MKM_NOTIFICATION_SYSTEMD_PROBE=1 MKM_NOTIFICATION_PROCESS_LAB=0
+bash deploy/notifications/test-workers-regression.sh; Electron npm test.
+Não repetir enrollment real, carga/restart ou digest já homologados
+sem alteração de lógica. Migrations/ACL novamente verificadas.
+MKM_LIVE_RELAY_SHUTDOWN_LAB_OK e MKM_LIVE_ALL_PROCESSES_STOPPED_OK
+são evidências novas esperadas. Execução ainda pendente. Plano de
+implantação/rollback em etapa-12-9-plano-implantacao.md; gates intactos.
