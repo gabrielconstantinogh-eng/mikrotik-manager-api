@@ -11,14 +11,14 @@ ConditionPathExists=/etc/mikrotik-manager/notifications/runtime-reviewed
 Type=simple
 User=mkm_notify_digest
 Group=mkm_notify_digest
-WorkingDirectory=/opt/mikrotik-manager/notification-runtime
+WorkingDirectory=/opt/mkm-notification-runtime
 Environment=MKM_NOTIFICATION_ENABLED=0
 EnvironmentFile=-/etc/mikrotik-manager/notifications/digest.env
 LoadCredential=vault-encryption:/etc/mikrotik-manager/notifications/vault-encryption
 LoadCredential=vault-lookup:/etc/mikrotik-manager/notifications/vault-lookup
 LoadCredential=brevo-key:/etc/mikrotik-manager/notifications/brevo-key
 LoadCredential=brevo-sender:/etc/mikrotik-manager/notifications/brevo-sender
-ExecStart=/usr/bin/node /opt/mikrotik-manager/notification-runtime/scripts/notification-worker.js digest
+ExecStart=/usr/bin/node /opt/mkm-notification-runtime/scripts/notification-worker.js digest
 Restart=on-failure
 RestartPreventExitStatus=78
 RestartSec=10s

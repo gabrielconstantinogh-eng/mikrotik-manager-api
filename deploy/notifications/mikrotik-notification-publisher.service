@@ -10,10 +10,10 @@ ConditionPathExists=/etc/mikrotik-manager/notifications/runtime-reviewed
 Type=simple
 User=mkm_notify_publish
 Group=mkm_notify_publish
-WorkingDirectory=/opt/mikrotik-manager/notification-runtime
+WorkingDirectory=/opt/mkm-notification-runtime
 Environment=MKM_NOTIFICATION_ENABLED=0
 EnvironmentFile=-/etc/mikrotik-manager/notifications/publisher.env
-ExecStart=/usr/bin/node /opt/mikrotik-manager/notification-runtime/scripts/notification-worker.js publisher
+ExecStart=/usr/bin/node /opt/mkm-notification-runtime/scripts/notification-worker.js publisher
 Restart=on-failure
 RestartPreventExitStatus=78
 RestartSec=10s

@@ -270,3 +270,32 @@ e testar recuperação; acordar RPO/RTO e novo backup de cutover.
 Próximo lote: preparar release/units e roteiro de cutover, mantendo
 serviços desabilitados; aplicação das migrations e alterações de
 ACL/HBA/IDENT somente com autorização explícita e backup verificado.
+
+## 12.9.3 B / 12.9.4 — preparação de release (candidato)
+Revisão main 151e49e versus feature afed061: além de notificações,
+há alterações em monitoramento WAN e app.js. O runtime principal
+é compartilhado; não trocar seu link nesta fase. Novo caminho
+final candidato /opt/mkm-notification-runtime diretamente sob /opt
+root-owned, evitando árvore da API potencialmente gravável pelo
+usuário de serviço. Templates ajustados, gates de código e arquivos
+mantidos. Script prepare-primary-release.sh gera candidato isolado
+/opt/mkm-notification-stage.* com release de código versionado e
+dependências copiadas do checkout homologado (npm ls; não equivale
+a rebuild independente do lockfile). Plano root-only contém ordem
+das 22 migrations e 9 fragments DBA na sequência do ensaio,
+snapshots HBA/IDENT e propostas preservando regras antigas,
+sete units não instaladas, manifesto SHA256 e revisão.
+Verificação estática com caminho do release candidato. Sondas
+systemd transitórias sequenciais usam sete identidades reais,
+LoadCredential real e sandbox sem rede; verificam nomes, formato,
+acesso direto negado e imports de runtime, sem logs de segredos,
+DB ou mensagens. Não provam conexão peer ou envio definitivo.
+Banco permanece 038, NOLOGIN roles ainda não criadas na produção,
+HBA/IDENT e grupos não modificados, unidades finais não instaladas,
+serviços e marker desativados. Não executar artefatos SQL do plano
+manualmente. Próximo lote: definir RPO/RTO, backup externo cifrado
+com recuperação verificada, roteiro executável de cutover e
+rollback ensaiado, aprovação explícita. Preservar grupos existentes
+da API via drop-in específico quando broker for ativado; não
+conceder acesso a outros processos por alteração indiscriminada de
+grupo global. A preparação ainda não é implantação.

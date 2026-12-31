@@ -40,6 +40,7 @@ trusted_dir(){
 trusted_dir "$base"
 test ! -e "$dest" && test ! -L "$dest"
 test ! -e /opt/mikrotik-manager/notification-runtime && test ! -L /opt/mikrotik-manager/notification-runtime
+test ! -e /opt/mkm-notification-runtime && test ! -L /opt/mkm-notification-runtime
 test ! -e /run/mkm-notification-enrollment
 roles=(mkm_notify_publish mkm_notify_telegram mkm_notify_poll mkm_notify_email mkm_notify_digest mkm_notify_maintenance mkm_notify_enroll)
 units=(mikrotik-enrollment-broker.service)

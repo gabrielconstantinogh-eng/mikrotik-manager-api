@@ -11,14 +11,14 @@ ConditionPathExists=/etc/mikrotik-manager/notifications/runtime-reviewed
 Type=simple
 User=mkm_notify_email
 Group=mkm_notify_email
-WorkingDirectory=/opt/mikrotik-manager/notification-runtime
+WorkingDirectory=/opt/mkm-notification-runtime
 Environment=MKM_NOTIFICATION_ENABLED=0
 EnvironmentFile=-/etc/mikrotik-manager/notifications/email.env
 LoadCredential=vault-encryption:/etc/mikrotik-manager/notifications/vault-encryption
 LoadCredential=vault-lookup:/etc/mikrotik-manager/notifications/vault-lookup
 LoadCredential=brevo-key:/etc/mikrotik-manager/notifications/brevo-key
 LoadCredential=brevo-sender:/etc/mikrotik-manager/notifications/brevo-sender
-ExecStart=/usr/bin/node /opt/mikrotik-manager/notification-runtime/scripts/notification-worker.js email
+ExecStart=/usr/bin/node /opt/mkm-notification-runtime/scripts/notification-worker.js email
 Restart=on-failure
 RestartPreventExitStatus=78
 RestartSec=10s

@@ -58,7 +58,7 @@ meta(){
  local p="$1"
  if [[ -e "$p" || -L "$p" ]];then stat -c '%F %U:%G %a %n' -- "$p";else printf 'ABSENT %s\n' "$p";fi
 }
-for p in "$prod" "$prod/.env" /opt/mkm-primary-runtime /opt/mikrotik-manager/notification-runtime /etc/mikrotik-manager/primary /etc/mikrotik-manager/notifications /etc/mikrotik-manager/notifications/runtime-reviewed /run/mkm-notification-enrollment/broker.sock;do meta "$p";done
+for p in "$prod" "$prod/.env" /opt/mkm-primary-runtime /opt/mikrotik-manager/notification-runtime /opt/mkm-notification-runtime /etc/mikrotik-manager/primary /etc/mikrotik-manager/notifications /etc/mikrotik-manager/notifications/runtime-reviewed /run/mkm-notification-enrollment/broker.sock;do meta "$p";done
 for n in vault-encryption vault-lookup telegram-token telegram-bot-id brevo-key brevo-sender;do meta "/etc/mikrotik-manager/notifications/$n";done
 echo '===== IDENTIDADES OS ====='
 for u in mikrotik-api mkm_notify_publish mkm_notify_telegram mkm_notify_poll mkm_notify_email mkm_notify_digest mkm_notify_maintenance mkm_notify_enroll;do
