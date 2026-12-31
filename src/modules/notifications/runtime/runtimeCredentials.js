@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('node:fs');
 const path=require('node:path');
+const {privateCredentialFile}=require('./credentialAccess');
 const {createRecipientVault,normalizeDestination,id}=require('../recipientVault');
 const MODES=new Set(['telegram','telegram-poll','email','digest','maintenance','publisher']);
 // Read systemd LoadCredential files, never dotenv or CLI arguments.
@@ -12,7 +13,7 @@ function readCredential(directory,name){
  try{
   fd=fs.openSync(path.join(directory,name),fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
   const stat=fs.fstatSync(fd);
-  if(!stat.isFile()||stat.size<1||stat.size>4096||(stat.mode&0o077)!==0)throw Error('Unsafe credential');
+  if(!privateCredentialFile({fd,stat,directory}))throw Error('Unsafe credential');
   const buf=Buffer.alloc(4097);
   let n=0;
   while(n<buf.length){const k=fs.readSync(fd,buf,n,buf.length-n,null);if(!k)break;n+=k;}

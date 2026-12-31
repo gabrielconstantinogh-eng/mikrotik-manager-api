@@ -7,7 +7,8 @@ umask 077
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin GIT_OPTIONAL_LOCKS=0 SYSTEMD_PAGER=cat
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 test "$(id -u)" = 0
-test "$#" = 1 && test "$1" = PREPARE-NOTIFICATION-RELEASE
+test "$#" -ge 1 && test "$#" -le 2 && test "$1" = PREPARE-NOTIFICATION-RELEASE
+prior="${2:-}"
 test "$(git branch --show-current)" = feature/stage-12-notifications
 test ! -e .env
 test -z "$(git status --porcelain)"
@@ -98,7 +99,22 @@ printf '%s\n' "$before" > "$plan/baseline.txt"
 # checkout, no package installation/lifecycle scripts. Rebuild independently
 # from lockfile before cutover if dependency provenance cannot be verified.
 git archive HEAD src scripts package.json package-lock.json | tar -x -C "$release"
-cp -a node_modules "$release/"
+if [[ -n "$prior" ]];then
+ [[ "$prior" =~ ^/opt/mkm-notification-stage\.[A-Za-z0-9]+$ ]]
+ for d in "$prior" "$prior/release" "$prior/release/node_modules";do
+  test -d "$d" && test ! -L "$d"
+  test "$(stat -c %u "$d")" = 0
+  mode="$(stat -c %a "$d")"; (( (8#$mode & 022) == 0 ))
+ done
+ cmp -s "$prior/release/package-lock.json" "$release/package-lock.json"
+ # Prior stage has no completed manifest; use its dependencies only if
+ # they match the homologated checkout byte-for-byte.
+ diff -qr --no-dereference node_modules "$prior/release/node_modules" > "$plan/prior-dependencies-check.log"
+ cp -a "$prior/release/node_modules" "$release/"
+ echo MKM_NOTIFICATION_PRIOR_DEPENDENCIES_REUSED_OK
+else
+ cp -a node_modules "$release/"
+fi
 install -m 0644 deploy/notifications/primaryCredentialProbe.js "$release/deploy/notifications/primaryCredentialProbe.js"
 chown -hR root:root "$release"
 chmod -R a+rX,go-w "$release"

@@ -21,6 +21,8 @@ test('telegram token identity must match configured bot',t=>{
 });
 test('unsafe permissions and symlink refused',t=>{
  const f=fixture(t);f.write('brevo-key','fixture-key-123456789');f.write('brevo-sender','sender@example.org');
+ fs.chmodSync(path.join(f.dir,'brevo-key'),0o440);
+ assert.throws(()=>loadRuntimeCredentials({mode:'email',directory:f.dir}),/credential unavailable/);
  fs.chmodSync(path.join(f.dir,'brevo-key'),0o644);
  assert.throws(()=>loadRuntimeCredentials({mode:'email',directory:f.dir}),/credential unavailable/);
  fs.unlinkSync(path.join(f.dir,'brevo-key'));fs.symlinkSync('vault-encryption',path.join(f.dir,'brevo-key'));

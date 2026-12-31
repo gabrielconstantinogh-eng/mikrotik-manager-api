@@ -299,3 +299,21 @@ rollback ensaiado, aprovação explícita. Preservar grupos existentes
 da API via drop-in específico quando broker for ativado; não
 conceder acesso a outros processos por alteração indiscriminada de
 grupo global. A preparação ainda não é implantação.
+
+### Correção LoadCredential ACL — preparação 12.9.4
+Operador em 859e52f: release, SQL, peer, sete units estáticas e publisher
+aprovados; sonda Telegram falhou. Diagnóstico real: UID serviço 973,
+arquivo root:root 0440, ACL POSIX v2 USER_OBJ=r, USER(uid=973)=r,
+GROUP_OBJ=0, MASK=r, OTHER=0. Bits de grupo representam máscara,
+não acesso do grupo. Exceção estreita no leitor e sonda: somente
+/run/credentials/*.service igual a CREDENTIALS_DIRECTORY, diretório
+real root-owned sem escrita grupo/outros, arquivo regular root:root
+0440, processo não root, ACL exata do UID efetivo (via Python isolado
+e descritor já aberto). Não aceita ACL adicional, group read comum,
+symlink ou caminho arbitrário. Helper ausente/erro => falha fechada.
+Fontes /etc continuam 0600; não alterar permissões nem regenerar
+vault. Teste comum 0440 continua negativo. Retomada cria novo stage
+com código atualizado, reaproveita dependências do anterior apenas
+após comparar lockfile e árvore com checkout; preserva stage anterior
+sem manifesto completo. Reexecutar sete sondas e preflights.
+Não instala serviços ou altera banco. Ainda pendente de homologação.
