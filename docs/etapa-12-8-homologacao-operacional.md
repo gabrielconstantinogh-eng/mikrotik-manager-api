@@ -75,3 +75,14 @@ dedicado. Remetente ativo não garante entrega na caixa de entrada.
 Referência: https://developers.brevo.com/reference/get-senders.
 Teste unitário preparado, execução real pendente. Próxima fase:
 integrar o broker/polling real a laboratório restrito de ponta a ponta.
+
+### 12.8.3/4 — primeira homologação (revisão 04f75ad)
+Operador reportou 3/3 testes JS, zero falhas, migrations 001–060,
+MKM_TELEGRAM_START_BUDGET_OK, isolamento peer, recuperação de sessão
+e MKM_STAGE_11_DATABASE_SECURITY_OK. Contratos locais aprovados.
+Preflight externo encerrou após prompt do remetente, sem marcador.
+Causa provável: regex do token executada isoladamente com set -e;
+não comprovada, nenhum segredo inspecionado. Adicionado diagnóstico
+sanitizado para formato e ERR, sem relaxar validação. Repetir somente
+preflight de provedores; não repetir PostgreSQL ou testes JS agora.
+Produção intacta. Validação externa permanece pendente.
