@@ -497,3 +497,24 @@ automaticamente. RPO/RTO e recuperação integral em nova VPS não
 comprovados. Próximo lote: preparar integração de release principal,
 Electron e testes de autenticação peer, sem ativação de alertas
 até revisão e autorização.
+
+## 12.9.5 B — promoção seletiva API/monitor/retention (candidato)
+Decisão: não mover /opt/mkm-primary-runtime compartilhado por
+transporte, gateway, provisionamento, manutenção e serviços técnicos.
+Criar release root-owned /opt/mkm-primary-api-notifications-8559ae7
+a partir do candidato uiZuxV validado, sem modificar o runtime
+de notificações. Drop-ins 99-stage12-read.conf apenas para
+mikrotik-api/monitor/retention, substituindo ExecStart conhecido;
+preservar .env, grupos, flags administrativas, demais drop-ins.
+API leitura=1, configuração=0, enrollment=0; validar flags efetivas,
+cinco GET sem JWT 401 e oito writes ausentes 404. Acesso com sessão
+real será homologado pelo Electron. SQL read-only ACL existente,
+roles NOLOGIN, captura off e sete units disabled/inactive.
+Validar dependências sob usuário real, health, PIDs do transporte
+e lab, timestamp hub e link compartilhado preservados. Se falhar
+após início da mudança, remover apenas drop-ins recém-criados e
+restabelecer runtime antigo (schema 060 permanece); sem restore DB.
+Release técnico antigo permanece por decisão de isolamento; não
+afirmar atualização integral de todos os serviços técnicos.
+Nenhuma mudança de credenciais, SQL DDL, configuração peer,
+env de produção ou ativação. Script ainda não homologado.
