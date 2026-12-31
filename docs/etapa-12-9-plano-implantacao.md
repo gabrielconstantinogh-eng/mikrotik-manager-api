@@ -428,3 +428,17 @@ se ledger 038 e ausência de roles forem confirmados. Após commit,
 não restaura dump, não remove schema/roles automaticamente; preserva
 estado e logs e exige revisão. Falha parcial na configuração ou units
 não é rollback automático. RPO/RTO e DR integral não comprovados.
+
+### Preflight do instalador produtivo — aprovado
+Operador confirmou revisão f5c12e0, modo CHECK, duração 2s,
+MKM_PRIMARY_INSTALL_PREFLIGHT_OK e MKM_PRIMARY_INSTALL_CHECK_ONLY_OK.
+Três conexões client backend idle do login mikrotik_manager; origem
+individual não identificada. Nenhuma alteração produtiva neste modo.
+Na janela autorizada, após parar API/monitor/retention, qualquer
+conexão residual bloqueia a aplicação; não matar sessões.
+Próximo passo: autorização explícita de indisponibilidade planejada
+e execução APPLY-PRIMARY-038-060-DISABLED com candidato uiZuxV e
+ensaio etapa12-atomic.rugOEr. Backup fresco obrigatório; roles
+NOLOGIN, captura off, units disabled e runtime principal preservado.
+Preflight não equivale à homologação do modo APPLY; recuperação
+após commit não automatizada e RPO/RTO ainda não comprovados.
