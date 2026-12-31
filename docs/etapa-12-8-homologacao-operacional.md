@@ -62,3 +62,16 @@ após limite. Somente chat privado e remetente válido; nenhuma vinculação
 ou habilitação automática. Identificador retornado apenas no próprio chat.
 Worker candidato opt-in na composição, entrypoint configura explicitamente,
 release gate permanece fechado. Testes SQL e JS preparados, não executados.
+
+## 12.8.3 — preflight de provedores
+deploy/notifications/test-provider-preflight.sh solicita token e chave
+sem eco, usa seis arquivos temporários 0600 em diretório 0700 e remove
+ao sair. Chaves de cofre aleatórias de teste, nunca reutilizar como
+credenciais de produção. Valida identidade getMe, ausência de webhook
+e remetente ativo via GET /v3/senders. Não altera webhook, não consome
+updates, não envia mensagens, não toca DB nem instala serviços.
+Ausência de webhook não garante ausência de outro poller: usar bot
+dedicado. Remetente ativo não garante entrega na caixa de entrada.
+Referência: https://developers.brevo.com/reference/get-senders.
+Teste unitário preparado, execução real pendente. Próxima fase:
+integrar o broker/polling real a laboratório restrito de ponta a ponta.
