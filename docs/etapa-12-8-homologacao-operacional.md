@@ -147,3 +147,27 @@ emite diagnóstico agregado de fila no timeout. Sem alterar grants,
 migrations, política de alertas ou gates de produção. Base anterior
 descartada pelo harness; nova rodada precisa de novo pareamento e
 vinculação. Entrega real de alertas e históricos ainda pendentes.
+
+### 12.8.4/5 — homologação integrada real aprovada (30/12/2026)
+Revisão API f13c045; Electron candidato 6ea5fe3. Operador relatou sucesso
+integral da vinculação/configuração e recebimento real dos quatro alertas.
+Duração total 12m31s. Migrations e isolamento peer novamente aprovados;
+pareamento privado, seis workers e broker prontos, socket negado ao papel
+email, API interativa pronta, polling verified=1. A guarda de configuração
+MKM_LIVE_CONFIG_INCOMPLETE impediu início prematuro; correção pela interface
+seguida de MKM_LIVE_CONFIG_OK. Evidências finais:
+- MKM_LIVE_CAPTURE_OK, MKM_LIVE_OPENED_CAPTURED,
+  MKM_LIVE_BOTH_CHANNELS_OPENED_OK.
+- MKM_LIVE_RESOLVED_CAPTURED, MKM_LIVE_BOTH_CHANNELS_RESOLVED_OK.
+- Publisher completed=2; email delivered=2; telegram delivered=2.
+- MKM_LIVE_INTEGRATED_ALERTS_OK, MKM_NOTIFICATION_PROCESS_LAB_OK.
+Incidente e recuperação sintéticos; entrega e confirmação reais. O operador
+relatou sucesso de todo o tutorial, incluindo configuração Electron; não
+houve captura independente dos históricos. Nenhuma credencial ou senha
+registrada. MKM_LIVE_PROCESS_EXIT telegram-poll apareceu entre os dois
+marcadores finais durante encerramento; provável corrida de teardown,
+não falha de entrega, mas encerramento limpo individual ainda não provado.
+12.8.4/5 aprovadas quanto ao fluxo integrado de vinculação e alertas.
+12.8.6: revisar teardown, evidências e regressão final; resumo diário não
+forçado nesta rodada (há homologações anteriores). Runtime systemd real,
+gates e implantação de produção permanecem pendentes. Sem merge/deploy.
