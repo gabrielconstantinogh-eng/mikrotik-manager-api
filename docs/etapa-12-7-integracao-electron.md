@@ -244,3 +244,32 @@ real de cooldown. Política de revogação definitiva mantida; rebind
 exige revisão separada. Nenhuma alteração de migrations/ACL/produção.
 Regressão ainda não executada. Chat ID automático fica para revisão
 do runtime real do bot; não adicionar envio sem rate limit.
+
+## Lote D — resultados de regressão (30/12/2026)
+Evidências fornecidas pelo operador: Electron 44784bb, npm test
+108/108 aprovados, zero falhas/cancelamentos/skip/todo, 7438,78 ms.
+Inclui projeção send_empty, expiração e mensagens sanitizadas,
+sintaxe JSX. Warning MODULE_TYPELESS_PACKAGE_JSON não bloqueante.
+API 4b572c7, harness PostgreSQL descartável com PROCESS_LAB=1,
+ENROLLMENT_LAB=1 e FINAL_LAB=1, duração 1m18s, migrations 001–059,
+isolamento peer, contratos SQL e integração HTTP/broker/polling.
+Marcadores:
+- MKM_ENROLLMENT_BROKER_READY
+- MKM_ENROLLMENT_SOCKET_DENIED_OK
+- MKM_ENROLLMENT_HTTP_LIFECYCLE_OK
+- MKM_ENROLLMENT_TELEGRAM_POLL_OK
+- MKM_ENROLLMENT_EARLY_RENEW_DENIED_OK
+- MKM_ENROLLMENT_RENEWAL_AND_REVOKE_POLICY_OK
+- MKM_NOTIFICATION_FINAL_LAB_OK
+- MKM_NOTIFICATION_ENROLLMENT_INTEGRATION_OK
+- MKM_NOTIFICATION_PROCESS_LAB_OK
+
+Regressão solicitada aprovada. Renovação exercitada com expiração
+acelerada e limpeza de buckets exclusivamente no container, não
+teste de cooldown em tempo real. Homologação C.3.2 anterior 20/20
+permanece válida para as revisões ali registradas; alterações
+visuais/comportamentais do Lote D ainda não exercitadas ao vivo.
+Suíte npm test completa da API não foi executada nesta rodada.
+Pendente confirmação visual final do Electron, revisão operacional,
+systemd definitivo, credenciais e provedores reais, política futura
+de rebind e descoberta de Chat ID. Sem merge ou liberação produtiva.
