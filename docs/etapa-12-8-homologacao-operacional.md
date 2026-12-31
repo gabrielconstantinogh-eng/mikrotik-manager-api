@@ -51,3 +51,14 @@ de socket e provedores reais. Produção e release gates intactos.
 Próximo 12.8.3: preparar ensaio de credenciais dedicadas e
 provedores reais com escopo limitado; não registrar segredos.
 Agrupar revisão visual Electron com homologação integrada.
+
+## 12.8.4 — resposta /start candidata
+Migration 060 e grants estreitos: apenas poll reserva resposta /start,
+HMAC do chat, 2 por chat/hora e 10 globais/minuto, dentro do orçamento
+global Telegram 60/min e 3000/dia e pausa do provedor. Janelas fixas.
+Recibo e reserva na mesma transação; envio após COMMIT, sem repetir
+resultado externo incerto. Pode perder resposta em crash; novo /start
+após limite. Somente chat privado e remetente válido; nenhuma vinculação
+ou habilitação automática. Identificador retornado apenas no próprio chat.
+Worker candidato opt-in na composição, entrypoint configura explicitamente,
+release gate permanece fechado. Testes SQL e JS preparados, não executados.

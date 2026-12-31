@@ -196,6 +196,11 @@ sql mikrotik_manager < deploy/notifications/enrollment-role.sql
 sql mikrotik_manager < tests/notifications/enrollmentContracts.primary.postgres.sql
 sql mikrotik_manager < tests/notifications/apiEnrollmentLifecycle.primary.postgres.sql
 
+echo '===== TELEGRAM START BUDGET ====='
+{ printf '%s\n' 'SET ROLE mkm_primary_owner;'; cat migrations/060_notification_telegram_start.sql; } | sql mikrotik_manager
+sql mikrotik_manager < deploy/notifications/telegram-start-grants.sql
+sql mikrotik_manager < tests/notifications/telegramStart.primary.postgres.sql
+
 # Explicit mappings for each technical OS account, including root enrollment.
 docker exec "$cid" sh -ec '
  while read -r map os role; do

@@ -8,6 +8,7 @@ const {createNotificationWorker}=require('../notificationDeliveryWorker');
 const {createTelegramClient}=require('../telegram/telegramClient');
 const {createTelegramDeliveryAdapter}=require('../telegram/telegramDeliveryAdapter');
 const {createTelegramPolling}=require('../telegram/telegramPolling');
+const {createTelegramStartReply}=require('../telegram/telegramStartReply');
 const {createBrevoClient}=require('../email/brevoClient');
 const {createEmailDeliveryAdapter}=require('../email/emailDeliveryAdapter');
 const {createDigestDeliveryAdapter}=require('../digest/digestDeliveryAdapter');
@@ -25,7 +26,7 @@ function bindRepository(pool,repository){
 }
 // Composition is explicit, with trusted dependencies. No import side effects.
 // This is a laboratory/runtime contract, not authorization to start production.
-function composeWorker({mode,enabled='0',pool,credentials={},scope,report,wait,
+function composeWorker({mode,enabled='0',pool,credentials={},scope,report,wait,telegramStart=false,
  telegramFactory=createTelegramClient,brevoFactory=createBrevoClient}={}){
  const plan=runtimePlan({mode,enabled});
  if(!plan.enabled)return createWorkerSupervisor({name:mode,runOnce:async()=>({status:'disabled'})});
@@ -46,7 +47,7 @@ function composeWorker({mode,enabled='0',pool,credentials={},scope,report,wait,
   if(!credentials.vault||!credentials.token||!credentials.botId)throw Error('Telegram credentials required');
   const telegram=telegramFactory({token:credentials.token});
   if(mode==='telegram-poll'){
-   runOnce=createTelegramPolling({pool,telegram,vault:credentials.vault,botId:credentials.botId,enabled:true,contracts:createWorkerContracts('telegram-poll')}).runOnce;
+   runOnce=createTelegramPolling({pool,telegram,vault:credentials.vault,botId:credentials.botId,enabled:true,contracts:createWorkerContracts('telegram-poll'),startReply:telegramStart?createTelegramStartReply({vault:credentials.vault,telegram}):null}).runOnce;
    activeMs=1000;
   }else{
    const deliver=createTelegramDeliveryAdapter({db:pool,vault:credentials.vault,telegram,authorizeEquipment:scope.authorizeEquipment});
