@@ -31,3 +31,23 @@ nenhum override, instalação de unit, migration ou merge.
 A revogação permanece definitiva; rebind futuro requer política
 específica. Resumos vazios continuam bloqueados. Nenhuma promessa
 de entrega exatamente uma vez. Testes desta revisão não executados.
+
+## 12.8.2 — regressão e supervisão homologadas (30/12/2026)
+Revisão c61e09d. Evidência fornecida pelo operador na VPS:
+MKM_NOTIFICATION_SYSTEMD_PROBE=1 MKM_NOTIFICATION_PROCESS_LAB=0
+bash deploy/notifications/test-workers-regression.sh.
+Notificações: 261/261, zero falhas/skip, 8355,19 ms.
+API: 963 testes, 955 aprovados, zero falhas, 8 ignorados,
+39354,74 ms. PostgreSQL PASS, systemd estático PASS,
+systemd transitório PASS (MKM_NOTIFICATION_SYSTEMD_PROBE_OK).
+Marcador final MKM_STAGE12_6_REGRESSION_OK, 2m12s.
+Logs: /tmp/mkm-notification-regression.PUmti5 e
+/tmp/mkm-notify-systemd.nVFcSy (caminhos reportados; não inspecionados).
+Encerra pendência da suíte completa da API do Lote D nesta revisão.
+Process lab não foi repetido nesta rodada; evidências anteriores
+C.3.1/C.3.2/D preservadas. Probe systemd com sete templates e
+credenciais sintéticas não equivale ao runtime final com ACL
+de socket e provedores reais. Produção e release gates intactos.
+Próximo 12.8.3: preparar ensaio de credenciais dedicadas e
+provedores reais com escopo limitado; não registrar segredos.
+Agrupar revisão visual Electron com homologação integrada.
