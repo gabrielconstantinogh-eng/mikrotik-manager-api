@@ -48,8 +48,27 @@ run_live_provider_lab(){
  echo 'Pressione ENTER somente após terminar as configurações no Electron.'
  read -r
  kill -0 "$live_pid"
- test "$(sql mikrotik_manager -Atq -c "SELECT count(*) FROM public.notification_recipients WHERE user_id=930001 AND status='verified' AND enabled")" = 2
+ # Fail early with actionable diagnostics, rather than wait 90 seconds
+ # for deliveries that cannot be produced. Never grant scope on behalf of UI.
+ local configured
+ while :;do
+  configured="$(sql mikrotik_manager -Atq -c "SELECT count(DISTINCT r.channel) FROM public.notification_recipients r WHERE r.user_id=930001 AND public.mkm_notify_scope_authorized(r.id,930001) AND (r.channel='telegram' OR EXISTS(SELECT 1 FROM public.notification_email_preferences p WHERE p.recipient_id=r.id AND p.urgent_enabled))")"
+  if [[ "$configured" = 2 ]];then break;fi
+  echo 'MKM_LIVE_CONFIG_INCOMPLETE: habilite ambos os canais, autorize enrollment-lab nos dois e salve alertas urgentes de email.'
+  echo 'Corrija no Electron e pressione ENTER novamente.'
+  read -r
+  kill -0 "$live_pid"
+ done
+ echo MKM_LIVE_CONFIG_OK
+ # Capture defaults OFF by design. Enable only in the newly created
+ # disposable container, after explicit operator action and configuration.
+ test "$(docker inspect -f '{{.HostConfig.NetworkMode}} {{.HostConfig.AutoRemove}}' "$cid")" = 'none true'
+ docker exec "$cid" grep -Fxq MKM_DISPOSABLE_PROCESS_LAB_V1 /tmp/mkm-process-lab-marker
+ sql mikrotik_manager < tests/notifications/liveAlertCapture.primary.postgres.sql
+ echo MKM_LIVE_CAPTURE_OK
  sql mikrotik_manager -c "INSERT INTO public.monitoring_events(equipment_id,event_type,severity,message) VALUES(930001,'equipment_unreachable','critical','MKM live isolated QA')"
+ test "$(sql mikrotik_manager -Atq -c "SELECT count(*) FROM public.notification_transition_inbox WHERE equipment_id=930001 AND event_action='opened'")" = 1
+ echo MKM_LIVE_OPENED_CAPTURED
  local action
  for action in opened resolved;do
   ready=0
@@ -58,10 +77,17 @@ run_live_provider_lab(){
    kill -0 "$live_pid" || return 1
    sleep 1
   done
-  test "$ready" = 1
+  if [[ "$ready" != 1 ]];then
+   echo "MKM_LIVE_DELIVERY_TIMEOUT action=$action" >&2
+   # Sanitized snapshots before cleanup; no destinations, messages or secrets.
+   sql mikrotik_manager -c "SELECT event_action,status,count(*) FROM public.notification_transition_inbox WHERE equipment_id=930001 GROUP BY 1,2; SELECT o.channel,o.event_action,o.status,o.last_error_code,o.attempt_count,count(*) FROM public.notification_outbox o JOIN public.monitoring_events e ON e.id=o.event_id WHERE e.equipment_id=930001 GROUP BY 1,2,3,4,5;"
+   return 1
+  fi
   echo "MKM_LIVE_BOTH_CHANNELS_${action^^}_OK"
   if [[ "$action" = opened ]];then
    sql mikrotik_manager -c "UPDATE public.monitoring_events SET resolved_at=clock_timestamp() WHERE equipment_id=930001 AND event_type='equipment_unreachable' AND resolved_at IS NULL"
+   test "$(sql mikrotik_manager -Atq -c "SELECT count(*) FROM public.notification_transition_inbox WHERE equipment_id=930001 AND event_action='resolved'")" = 1
+   echo MKM_LIVE_RESOLVED_CAPTURED
   fi
  done
  echo 'Confira o recebimento real e os históricos no Electron. ENTER encerra o laboratório.'

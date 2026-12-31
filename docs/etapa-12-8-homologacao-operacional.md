@@ -132,3 +132,18 @@ dois canais. Aceitação não comprova recebimento; operador confirma.
 Digest e manutenção iniciados, mas digest diário não forçado neste teste.
 Sem implantação systemd real ou alteração dos gates. Implementação e
 testes direcionados pendentes de execução na VPS.
+
+### 12.8.4/5 — primeira rodada integrada real (86192ef)
+Operador confirmou vinculação real e configuração na interface; testes
+direcionados 4/4, pareamento, sete processos prontos, socket negado ao
+papel email, API interativa pronta e polling verified=1. Ao inserir
+incidente, workers permaneceram idle até timeout. Revisão identificou
+omissão do switch capture_enabled (migration 046, default false);
+processLabSeed já o ativa, mas fluxo interativo real não o fazia.
+Correção exclusivamente no laboratório: exige configuração efetiva,
+confirma isolamento network none/AutoRemove e marker, ativa captura em
+fixture descartável validada, confirma captura de opened/resolved e
+emite diagnóstico agregado de fila no timeout. Sem alterar grants,
+migrations, política de alertas ou gates de produção. Base anterior
+descartada pelo harness; nova rodada precisa de novo pareamento e
+vinculação. Entrega real de alertas e históricos ainda pendentes.
