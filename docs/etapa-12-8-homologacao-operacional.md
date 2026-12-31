@@ -190,3 +190,25 @@ sem alteração de lógica. Migrations/ACL novamente verificadas.
 MKM_LIVE_RELAY_SHUTDOWN_LAB_OK e MKM_LIVE_ALL_PROCESSES_STOPPED_OK
 são evidências novas esperadas. Execução ainda pendente. Plano de
 implantação/rollback em etapa-12-9-plano-implantacao.md; gates intactos.
+
+### 12.8.6 — encerramento da homologação aprovado (31/12/2026)
+Evidências fornecidas pelo operador: API 092d2da, Electron 6ed9ad8.
+Regressão consolidada VPS 3m26s: NOTIFICATIONS 267/267, zero falhas
+ou skips (7775,565878 ms); API 969 testes, 961 aprovados, 8 skips,
+zero falhas (40892,51307 ms). POSTGRES, RELAY_SHUTDOWN, SYSTEMD e
+SYSTEMD_RUNTIME PASS, MKM_STAGE12_6_REGRESSION_OK. A suíte específica
+está contida na suíte geral; não somar contagens. Logs reportados:
+/tmp/mkm-notification-regression.xHoKGC e /tmp/mkm-notify-systemd.6vmyfB.
+Relay: MKM_LIVE_ALL_PROCESSES_STOPPED_OK,
+MKM_LIVE_RELAY_SHUTDOWN_LAB_OK, MKM_NOTIFICATION_PROCESS_LAB_OK;
+sete processos encerrados, com getUpdates simulado em andamento.
+Systemd: MKM_NOTIFICATION_SYSTEMD_PROBE_OK (sondas transitórias).
+Electron: 108/108, zero falhas/skips, 6072,253414 ms, git diff --check
+sem saída; warning MODULE_TYPELESS_PACKAGE_JSON não bloqueante.
+Evidência anterior f13c045: quatro alertas reais recebidos, preservada.
+12.8.1–12.8.6 concluídas no escopo de homologação. Não equivale a
+liberação de produção: relay de laboratório, digest não forçado na
+última rodada real, systemd definitivo e app principal ainda pendentes.
+Próxima etapa 12.9: inventário somente leitura, revisão dos gates,
+ensaio de backup/restore e plano de implantação específico. Não realizar
+merge, instalação de serviços, migrations ou ativação automaticamente.
