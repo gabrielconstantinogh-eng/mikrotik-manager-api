@@ -392,3 +392,17 @@ COMMIT produtivo. Backup fresco na janela de corte obrigatório.
 Próximo passo: confirmar cópia externa; preparar e revisar script
 de instalação com gates fechados, isolamento peer, preservação do
 runtime principal e recuperação não destrutiva após commit.
+
+### Cópia externa cifrada — aprovada
+Operador confirmou transferência via SCP para
+~/Backups/MikrotikManager/etapa12 no Linux Mint, 9168 KB reportados
+em 6s, checksum SHA256 SUCESSO, decifração GPG AES256.CFB sem erro,
+MKM_EXTERNAL_ENCRYPTED_BACKUP_OK. Diretório 0700, arquivos 0600
+conforme comando concluído. Nenhum conteúdo extraído para disco
+durante a verificação. Senha não compartilhada.
+Backup de referência externo aprovado; manter original e senha
+separados. Não equivale a recuperação integral em nova VPS, nem
+comprova RPO/RTO. Backup fresco na janela de mudança segue necessário.
+Próximo lote: implementar e revisar instalação produtiva controlada
+com gates fechados, sem substituir runtime principal, sem ativar
+workers, com critérios de interrupção e recuperação após commit.
