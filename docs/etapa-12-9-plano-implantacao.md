@@ -220,3 +220,29 @@ verificada e RPO/RTO definidos com operador. Próxima etapa 12.9.3:
 preparar provisionamento das sete identidades, grants/peer e seis
 arquivos de credenciais; manter gates fechados e evitar qualquer
 alteração de schema ou ativação sem revisão e autorização explícita.
+
+## 12.9.3 — provisionamento inicial candidato
+Separação deliberada em duas partes: (A) sete identidades OS e seis
+credenciais permanentes, com configs desabilitadas; (B) roles/grants
+e peer efetivos somente na janela de cutover após 039–060. Banco atual
+038 não possui objetos-alvo; não criar roles parciais, editar HBA/IDENT
+ou conceder grupo broker à API agora. Grant order já aprovado no clone.
+Incluído mkm_notify_enroll no manifesto sysusers.
+Script prepare-primary-identities.sh exige consentimento explícito,
+checkout limpo, root, TTY, ausência de instalação anterior, base 038
+e serviços/health atuais. Staging root 0700, inputs ocultos, vault
+independente gerado localmente. Preflight externo somente leitura
+antes de criar identidades; operador deve escolher credenciais de
+produção dedicadas, sem outro poller/webhook. Não envia mensagens.
+Cria sete contas system sem login/home, grupo privado e senha
+bloqueada; publica arquivos root 0600 em /etc/mikrotik-manager/
+notifications com flags 0 e sem runtime-reviewed. Valida que API
+e todas as contas não leem diretamente as fontes; LoadCredential
+será testado nas units definitivas. Nenhum segredo no Git ou stdout.
+Não altera grupo atual API, DB, pg_hba/ident, serviços ou runtime.
+Falhas após useradd podem deixar recursos parciais; não rerodar
+às cegas nem apagar vault. Guardas contra sobreposição de arquivos.
+A etapa ainda depende de execução e de preservação externa cifrada
+das chaves permanentes. Antes do cutover: backup atualizado com
+globals protegidos, teste de recuperação e RPO/RTO acordados.
+A parte B permanece explicitamente pendente até janela autorizada.
